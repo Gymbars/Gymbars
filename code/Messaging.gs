@@ -18,7 +18,8 @@
 
 /** Tipos de mensaje que el personal puede crear a mano. */
 function gbManualMessageTypes_() {
-  return ['boleta', 'medidas', 'evaluacion', 'carnet', 'recordatorio_pago', 'pago_vencido', 'inactividad', 'progreso'];
+  return ['boleta', 'medidas', 'evaluacion', 'carnet', 'recordatorio_pago', 'pago_vencido', 'inactividad', 'progreso',
+          'premio_asistencia', 'premio_reto'];
 }
 
 
@@ -195,6 +196,10 @@ function gbMessageContext_(req, member) {
     var lastMeas = gbSortDesc_(gbList_('measurements', function (x) { return x.MemberID === member.MemberID; }), 'Fecha')[0];
     link = lastMeas ? gbReportLink_('medidas', member.MemberID, lastMeas.MedidaID) : '';
     ref = today.substring(0, 7);
+  } else if (type === 'premio_asistencia' || type === 'premio_reto') {
+    var reward = gbRewardContext_(type, member, extra);
+    Object.keys(reward.vars).forEach(function (k) { vars[k] = reward.vars[k]; });
+    ref = reward.ref;
   } else {
     throw new Error('Tipo de mensaje no válido: ' + String(type).substring(0, 30));
   }
@@ -261,6 +266,9 @@ function gbMessageQueueApi_(req) {
   if (gbManualMessageTypes_().indexOf(req.type) === -1) throw new Error('Tipo de mensaje no válido.');
   var request = { type: req.type, memberId: req.memberId, paymentId: req.paymentId,
                   measurementId: req.measurementId, evalId: req.evalId, force: !!req.force };
+  if (req.type === 'premio_asistencia' || req.type === 'premio_reto') {
+    request.extra = { premio: req.premio, periodo: req.periodo, retoId: req.retoId };
+  }
   var result = gbQueueMessage_(request);
   // El correo no necesita que nadie lo toque: sale solo.
   if (result.email && result.email.estado === 'Pendiente') {
@@ -384,7 +392,8 @@ function gbTemplatesList_() {
       seen[key] = true;
       out.push({ tipo: String(r.Tipo), canal: String(r.Canal), asunto: String(r.Asunto || ''), texto: String(r.Texto || '') });
     });
-  return { ok: true, items: out, variables: ['{nombre}', '{gym}', '{fecha}', '{monto}', '{proximoPago}', '{enlace}', '{dias}'] };
+  return { ok: true, items: out, variables: ['{nombre}', '{gym}', '{fecha}', '{monto}', '{proximoPago}', '{enlace}', '{dias}',
+                                      '{posicion}', '{premio}', '{valor}', '{mes}', '{reto}'] };
 }
 
 /** Guarda (o crea) la plantilla de un tipo y canal. */

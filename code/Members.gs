@@ -136,8 +136,10 @@ function gbMemberGet_(memberId) {
     pago: gbPaymentStatus_(m, lastPay, gbToday_(), options),
     medidas: measurements,
     evaluaciones: evaluations,
-    asistencia: gbAttendanceSummary_(m.MemberID)
+    asistencia: gbAttendanceSummary_(m.MemberID),
+    ranking: null
   };
+  try { out.ranking = gbMemberRanking_(m.MemberID); } catch (e) { log_('ranking', 'ERROR', String(e.message || e).substring(0, 200)); }
   // El detalle de pagos (montos) es solo para Admin.
   out.pagos = gbIsAdmin_() ? gbSortDesc_(payments, 'Fecha').map(gbPaymentView_) : null;
   return out;
@@ -302,9 +304,10 @@ function gbMemberDelete_(memberId, cascade) {
       medidas: gbList_('measurements', function (r) { return r.MemberID === m.MemberID; }).length,
       evaluaciones: gbList_('evaluations', function (r) { return r.MemberID === m.MemberID; }).length,
       asistencia: gbList_('attendance', function (r) { return r.MemberID === m.MemberID; }).length,
-      mensajes: gbList_('messages', function (r) { return r.MemberID === m.MemberID; }).length
+      mensajes: gbList_('messages', function (r) { return r.MemberID === m.MemberID; }).length,
+      retos: gbList_('scores', function (r) { return r.MemberID === m.MemberID; }).length
     };
-    var total = counts.pagos + counts.medidas + counts.evaluaciones + counts.asistencia + counts.mensajes;
+    var total = counts.pagos + counts.medidas + counts.evaluaciones + counts.asistencia + counts.mensajes + counts.retos;
 
     if (total > 0 && !cascade) {
       return { ok: false, needsCascade: true, counts: counts,
@@ -316,6 +319,7 @@ function gbMemberDelete_(memberId, cascade) {
       gbRemoveWhere_('evaluations', 'MemberID', m.MemberID);
       gbRemoveWhere_('attendance', 'MemberID', m.MemberID);
       gbRemoveWhere_('messages', 'MemberID', m.MemberID);
+      gbRemoveWhere_('scores', 'MemberID', m.MemberID);
     }
     gbRemove_('members', m.MemberID);
     log_('miembros', 'OK', { baja: m.MemberID, historial: counts, por: gbCtx_().email });

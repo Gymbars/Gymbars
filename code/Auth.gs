@@ -236,12 +236,24 @@ function gbPurgeSessions_() {
 function cpVerifyAdminAccess(token) {
   var a = gbAuth_(token);
   if (a.ok) {
-    return { success: true, authorized: true, email: a.email, role: a.role, method: a.method, entorno: gbEnvironment_() };
+    return { success: true, authorized: true, email: a.email, role: a.role, method: a.method, entorno: gbEnvironment_(), adminUrl: gbAdminUrl_() };
   }
   if (a.unauthorized) {
     return { success: true, authorized: false, unauthorized: true, email: a.email, error: a.error };
   }
   return { success: true, authorized: false, needLogin: true, error: a.error };
+}
+
+/**
+ * URL directa del panel (Web App de Apps Script, ?page=admin). Solo se entrega a quien ya pasó la
+ * verificación; el enlace «Admin» del navbar la usa para no depender de que el dominio propio reenvíe /admin.
+ */
+function gbAdminUrl_() {
+  try {
+    var url = ScriptApp.getService().getUrl();
+    if (url) return url.replace(/\/u\/\d+/, '') + '?page=admin';
+  } catch (_) {}
+  return '';
 }
 
 /**

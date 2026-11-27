@@ -142,6 +142,8 @@
           var adminEl = document.getElementById('navAdminItem');
           if (adminEl) {
             if (res && res.authorized) {
+              var link = document.getElementById('navAdminLink');
+              if (link && res.adminUrl) link.href = res.adminUrl;
               adminEl.style.display = 'block';
             } else {
               adminEl.style.display = 'none';

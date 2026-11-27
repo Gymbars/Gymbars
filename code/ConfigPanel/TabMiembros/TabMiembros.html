@@ -166,7 +166,11 @@
       ['Asistencia', d.asistencia.total
         ? 'Última visita ' + gbDate(d.asistencia.ultima) + ' <span class="cp-hint">· ' + gbPlural(d.asistencia.ultimos30dias, 'visita', 'visitas') + ' en 30 días</span>'
         : '<span class="cp-hint">Sin visitas registradas</span>'],
-      ['Miembro desde', gbDate(m.fechaRegistro) || '—']
+      ['Miembro desde', gbDate(m.fechaRegistro) || '—'],
+      d.ranking ? ['Ranking de asistencia', d.ranking.asistencia.posicion
+        ? '<b>#' + d.ranking.asistencia.posicion + '</b> de ' + d.ranking.asistencia.total + ' <span class="cp-hint">· ' +
+          gbPlural(d.ranking.asistencia.dias, 'día', 'días') + ' en ' + cpEsc(d.ranking.asistencia.mes) + '</span>'
+        : '<span class="cp-hint">Sin asistencia en ' + cpEsc(d.ranking.asistencia.mes) + '</span>'] : null
     ].filter(Boolean);
 
     var actions =
@@ -246,10 +250,23 @@
       '<div class="cp-gb-section"><div class="cp-gb-section-head"><h3>Datos</h3></div><dl class="cp-gb-kv">' +
         kv.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>' +
         (m.notas ? '<p class="cp-hint" style="margin-top:10px">Notas: ' + cpEsc(m.notas) + '</p>' : '') + '</div>' +
-      paymentsHtml + measureHtml + evalHtml + footer;
+      gbFichaRetos(d.ranking) + paymentsHtml + measureHtml + evalHtml + footer;
+  }
+
+  /** Posición del miembro en cada reto en el que participa. */
+  function gbFichaRetos(r) {
+    if (!r || !r.retos.length) return '';
+    return '<div class="cp-gb-section"><div class="cp-gb-section-head"><h3>Retos (' + r.retos.length + ')</h3></div>' +
+      '<ul class="cp-gb-plain">' + r.retos.map(function (x) {
+        return '<li><span><button type="button" class="cp-gb-rank-name" data-open-reto="' + cpEsc(x.retoId) + '">' + cpEsc(x.nombre) + '</button>' +
+          (x.estado === 'Cerrado' ? ' <span class="cp-gb-chip">Cerrado</span>' : '') + '</span>' +
+          '<span><b>#' + x.posicion + '</b> de ' + x.total + ' <span class="cp-hint">· mejor: ' + cpEsc(String(x.valor)) + ' ' + cpEsc(x.unidad) + '</span></span></li>';
+      }).join('') + '</ul></div>';
   }
 
   function gbFichaClick(e) {
+    var reto = e.target.closest('[data-open-reto]');
+    if (reto && typeof gbOpenChallenge === 'function') { gbOpenChallenge(reto.getAttribute('data-open-reto')); return; }
     var btn = e.target.closest('[data-act]');
     if (!btn || !GBM.open || !GBM.open.data) return;
     var d = GBM.open.data, m = d.member, id = btn.getAttribute('data-id');
@@ -386,7 +403,7 @@
         if (r.needsCascade) {
           var c = r.counts;
           gbConfirm('Tiene historial: ' + c.pagos + ' pagos, ' + c.medidas + ' medidas, ' + c.evaluaciones + ' evaluaciones, ' + c.asistencia +
-            ' asistencias y ' + c.mensajes + ' mensajes. ¿Borrar al miembro Y todo su historial? No se puede deshacer.',
+            ' asistencias, ' + c.mensajes + ' mensajes y ' + (c.retos || 0) + ' puntajes de retos. ¿Borrar al miembro Y todo su historial? No se puede deshacer.',
             { title: 'Borrar también el historial', danger: true, okLabel: 'Borrar todo' }, function () {
             gbCall('members.delete', [m.memberId, true], function () { gbAfterDelete(); });
           });
