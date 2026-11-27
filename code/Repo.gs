@@ -122,6 +122,13 @@ function gbSpec_(key) {
 function gbSheet_(key) {
   var spec = gbSpec_(key);
   var sheet = ss_().getSheetByName(spec.name);
+  if (!sheet && spec.autoCreate) {
+    // Pestañas nuevas (retos, visitantes…): se crean solas la primera vez, sin pasos manuales tras actualizar.
+    sheet = gbWithLock_(function () {
+      gbSetupOneSheet_(ss_(), spec);
+      return ss_().getSheetByName(spec.name);
+    });
+  }
   if (!sheet) {
     throw new Error('Falta la pestaña "' + spec.name + '". Ejecuta Gymbars → Crear pestañas faltantes.');
   }

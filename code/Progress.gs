@@ -144,9 +144,14 @@ function gbProgressOverview_() {
   var todayPeople = {};
   todayRows.forEach(function (a) { todayPeople[a.MemberID] = true; });
 
+  var ranking = null;
+  try { ranking = gbRankingOverview_(attendance); } catch (e) { log_('ranking', 'ERROR', String(e.message || e).substring(0, 200)); }
+
   return {
     ok: true,
-    hoy: { fecha: today, visitas: todayRows.length, personas: Object.keys(todayPeople).length },
+    ranking: ranking,
+    hoy: { fecha: today, visitas: todayRows.length, personas: Object.keys(todayPeople).length,
+           visitantes: ranking ? gbDropinsToday_().total : 0 },
     miembros: counts,
     atencion: attention.slice(0, 100),
     totalAtencion: attention.length,

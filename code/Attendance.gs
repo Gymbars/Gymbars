@@ -136,7 +136,8 @@ function gbAttendanceToday_() {
   var unique = {};
   rows.forEach(function (a) { unique[a.MemberID] = true; });
   return { ok: true, fecha: today, total: rows.length, personas: Object.keys(unique).length,
-           items: rows.map(function (a) { return gbAttendanceView_(a, names); }) };
+           items: rows.map(function (a) { return gbAttendanceView_(a, names); }),
+           visitantes: gbDropinsToday_(), precioVisita: gbConfigNumber_('precio_visita', 10) };
 }
 
 /** Historial de un miembro (últimos `days` días, por defecto 90). */

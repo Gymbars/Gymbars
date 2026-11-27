@@ -7,8 +7,13 @@
       <button type="button" class="cp-btn cp-btn--small" id="gb-a-refresh">Actualizar</button>
     </div>
     <div id="gb-a-list"></div>
+    <div class="cp-gb-section">
+      <div class="cp-gb-section-head"><h3 id="gb-a-v-title">Visitantes por día</h3></div>
+      <div id="gb-a-visitors"></div>
+    </div>
   </div>
 
+  <div>
   <div class="cp-panel">
     <div class="cp-gb-section-head"><h3>Registrar a mano</h3></div>
     <p class="cp-hint" style="margin-bottom:10px">Si alguien olvidó su QR o el tablet no está, búscalo y registra su visita.</p>
@@ -18,6 +23,22 @@
       <button type="button" class="cp-gb-search-clear" id="gb-a-q-clear" aria-label="Borrar búsqueda" hidden>&times;</button>
     </div>
     <div id="gb-a-results" style="margin-top:10px"></div>
+  </div>
+
+  <div class="cp-panel" id="gb-a-v-panel">
+    <div class="cp-gb-section-head"><h3>Visitante por día</h3></div>
+    <p class="cp-hint" style="margin-bottom:10px">Para quien no es miembro y paga solo la entrada del día. No se crea como miembro ni recibe recordatorios de mensualidad.</p>
+    <form class="cp-gb-form" id="gb-a-v-form" autocomplete="off">
+      <div class="cp-gb-field is-wide" data-field="nombre"><label for="gb-a-v-nombre">Nombre</label>
+        <input id="gb-a-v-nombre" name="nombre" type="text" placeholder="Nombre y apellido" data-no-dirty><span class="cp-gb-err" data-err="nombre"></span></div>
+      <div class="cp-gb-field" data-field="telefono"><label for="gb-a-v-tel">Teléfono (opcional)</label>
+        <input id="gb-a-v-tel" name="telefono" type="tel" inputmode="numeric" placeholder="8 dígitos" data-no-dirty><span class="cp-gb-err" data-err="telefono"></span></div>
+      <div class="cp-gb-field" data-field="monto"><label for="gb-a-v-monto">Monto (Q)</label>
+        <input id="gb-a-v-monto" name="monto" type="number" min="0" step="1" data-no-dirty><span class="cp-gb-err" data-err="monto"></span></div>
+    </form>
+    <button type="button" class="cp-btn cp-btn--primary" id="gb-a-v-save" style="margin-top:10px">Registrar visitante</button>
+    <p class="cp-hint" style="margin-top:8px">Con teléfono, el sistema reconoce sus visitas y en Progreso te avisa cuando le conviene la mensualidad.</p>
+  </div>
   </div>
 </div>
 
@@ -46,10 +67,14 @@
     if (!silent && !list.getAttribute('data-loaded')) list.innerHTML = gbSkeleton(5);
     gbCall('attendance.today', [], function (r) {
       list.setAttribute('data-loaded', '1');
+      var v = r.visitantes || { items: [], total: 0, monto: null };
       document.getElementById('gb-a-stats').innerHTML =
-        '<div class="cp-gb-stat is-ok"><b>' + r.personas + '</b><span>Personas hoy</span></div>' +
-        '<div class="cp-gb-stat"><b>' + r.total + '</b><span>Visitas registradas</span></div>';
-      document.getElementById('gb-a-title').textContent = 'Hoy · ' + gbDate(r.fecha);
+        '<div class="cp-gb-stat is-ok"><b>' + r.personas + '</b><span>Miembros hoy</span></div>' +
+        '<div class="cp-gb-stat"><b>' + r.total + '</b><span>Visitas de miembros</span></div>' +
+        '<div class="cp-gb-stat"><b>' + v.total + '</b><span>Visitantes por día</span></div>' +
+        (v.monto != null ? '<div class="cp-gb-stat"><b>' + gbMoney(v.monto) + '</b><span>Cobrado a visitantes hoy</span></div>' : '');
+      document.getElementById('gb-a-title').textContent = 'Miembros hoy · ' + gbDate(r.fecha);
+      gbRenderVisitors(v, r.precioVisita);
 
       if (!r.items.length) {
         list.innerHTML = '<div class="cp-empty"><strong>Todavía no hay visitas hoy</strong><p>Aparecerán aquí cuando escaneen su QR en el tablet.</p></div>';
@@ -100,6 +125,50 @@
     var btn = e.target.closest('[data-visit]');
     if (!btn) return;
     gbRegisterVisitFor(btn.getAttribute('data-visit'), btn.getAttribute('data-name'), false);
+  });
+
+  // ---------- Visitantes por día (no miembros) ----------
+
+  function gbRenderVisitors(v, price) {
+    var box = document.getElementById('gb-a-visitors');
+    var amount = document.getElementById('gb-a-v-monto');
+    // El monto lo fija Ajustes (precio_visita); solo un Admin puede cambiarlo en una visita.
+    if (!amount.value || !gbIsAdmin()) amount.value = price;
+    amount.disabled = !gbIsAdmin();
+    if (!v.items.length) { box.innerHTML = '<p class="cp-hint">Nadie ha pagado el día hoy.</p>'; return; }
+    box.innerHTML = '<div class="cp-gb-list">' + v.items.map(function (x) {
+      return '<div class="cp-gb-row cp-gb-row--static" style="grid-template-columns:70px minmax(0,2fr) auto auto">' +
+        '<div class="cp-gb-name" style="font-variant-numeric:tabular-nums">' + cpEsc(x.hora) + '</div>' +
+        '<div><div class="cp-gb-name">' + cpEsc(x.nombre) + '</div><div class="cp-gb-sub">' + (x.telefono ? cpEsc(x.telefono) : 'Sin teléfono') + '</div></div>' +
+        '<div><span class="cp-gb-chip">Visitante' + (x.monto != null ? ' · ' + gbMoney(x.monto) : '') + '</span></div>' +
+        '<div>' + (gbIsAdmin() ? '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rm-visitor="' + cpEsc(x.visitaId) + '">Quitar</button>' : '') + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  document.getElementById('gb-a-v-save').addEventListener('click', function () {
+    var form = document.getElementById('gb-a-v-form');
+    var data = gbFormData(form);
+    gbCall('dropins.register', [data], function (r) {
+      if (!r.ok) { gbSetErrors(form, r.errors); cpToast(r.message, 'warn'); return; }
+      gbSetErrors(form, {});
+      document.getElementById('gb-a-v-nombre').value = '';
+      document.getElementById('gb-a-v-tel').value = '';
+      cpToast('Visita de ' + r.visita.nombre + ' registrada' + (r.visitasMes > 1 ? ' (' + r.visitasMes + ' visitas este mes)' : '') + '.', 'ok');
+      if (r.visitasMes >= 4) {
+        gbConfirm(r.visita.nombre + ' ya vino ' + r.visitasMes + ' veces este mes. Ofrécele la mensualidad: probablemente le sale más barata.',
+          { title: 'Visitante frecuente', okLabel: 'Entendido', hideCancel: true }, function () {});
+      }
+      gbLoadAttendance(true);
+    });
+  });
+  document.getElementById('gb-a-v-form').addEventListener('submit', function (e) { e.preventDefault(); document.getElementById('gb-a-v-save').click(); });
+  document.getElementById('gb-a-visitors').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-rm-visitor]');
+    if (!btn) return;
+    gbConfirm('¿Quitar esta visita? Úsalo solo si se registró por error.', { title: 'Quitar visita', okLabel: 'Quitar', danger: true }, function () {
+      gbCall('dropins.remove', [btn.getAttribute('data-rm-visitor')], function () { cpToast('Visita quitada.', 'ok'); gbLoadAttendance(true); });
+    });
   });
 
   function gbRegisterVisitFor(memberId, name, force) {

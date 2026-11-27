@@ -2277,6 +2277,46 @@
   .cp-gb-stat.is-warn b { color: var(--cp-warn); }
   .cp-gb-stat.is-ok b { color: var(--cp-ok); }
 
+  /* Ranking (top 3 de asistencia y retos) */
+  .cp-gb-podiums {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .cp-gb-podium { margin: 0; }
+  .cp-gb-rank { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .cp-gb-rank-row {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 4px;
+    border-top: 1px solid var(--cp-line);
+    font-size: 13px;
+  }
+  .cp-gb-rank-row:first-child { border-top: 0; }
+  .cp-gb-rank-pos {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+    background: var(--cp-surface-soft); border: 1px solid var(--cp-line); color: var(--cp-muted);
+  }
+  .cp-gb-rank-row.is-p1 .cp-gb-rank-pos { background: #F6E7B4; border-color: #D9BC5C; color: #5C4300; }
+  .cp-gb-rank-row.is-p2 .cp-gb-rank-pos { background: #E6E9EC; border-color: #B9C0C7; color: #3A4148; }
+  .cp-gb-rank-row.is-p3 .cp-gb-rank-pos { background: #F1DCCB; border-color: #CFA27F; color: #5A3214; }
+  .cp-gb-rank-name {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 0; border: 0; background: none; font: inherit; font-weight: 600; text-align: left;
+    color: var(--cp-text); cursor: pointer;
+  }
+  .cp-gb-rank-name:hover { text-decoration: underline; }
+  .cp-gb-rank-name:focus-visible { outline: 2px solid var(--cp-navy); outline-offset: 2px; }
+  .cp-gb-rank-val { font-size: 12.5px; color: var(--cp-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cp-gb-rank-val b { color: var(--cp-text); }
+  .cp-gb-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+  .cp-gb-plain li { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
   .cp-gb-cols {
     display: grid;
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);

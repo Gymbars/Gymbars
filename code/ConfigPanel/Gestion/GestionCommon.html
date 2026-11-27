@@ -21,7 +21,8 @@
   var GB_READ_ACTIONS = {
     'members.search': 1, 'members.get': 1, 'messages.list': 1, 'attendance.today': 1, 'attendance.history': 1,
     'progress.overview': 1, 'automation.status': 1, 'automation.review': 1, 'devices.list': 1, 'config.get': 1,
-    'templates.list': 1, 'evaluations.catalog': 1, 'measurements.prefill': 1, 'wallet.carnet': 1
+    'templates.list': 1, 'evaluations.catalog': 1, 'measurements.prefill': 1, 'wallet.carnet': 1,
+    'rankings.attendance': 1, 'challenges.list': 1, 'challenges.get': 1
   };
 
   /**
@@ -311,7 +312,8 @@
 
   var GB_TIPOS = {
     boleta: 'Boleta de pago', medidas: 'Reporte de medidas', evaluacion: 'Evaluación física', carnet: 'Carnet con QR',
-    recordatorio_pago: 'Recordatorio de pago', pago_vencido: 'Pago vencido', inactividad: 'Inactividad', progreso: 'Seguimiento'
+    recordatorio_pago: 'Recordatorio de pago', pago_vencido: 'Pago vencido', inactividad: 'Inactividad', progreso: 'Seguimiento',
+    premio_asistencia: 'Premio por asistencia', premio_reto: 'Premio de reto'
   };
 
   /** HTML de una tarjeta de mensaje (la usan la bandeja y la ventana de resultado). */
@@ -411,6 +413,74 @@
   function gbQueueMessage(req, title) {
     gbCall('messages.queue', [req], function (result) { gbShowQueued(result, title); });
   }
+
+  // ---------- Ranking y premios ----------
+
+  /**
+   * Lista de posiciones (top 3 o ranking completo).
+   * items: [{ memberId, nombre, posicion }]; value(item) → texto del resultado.
+   * opts.reward(item) → datos para el botón «Premiar» (o null para no mostrarlo).
+   */
+  function gbRankList(items, value, opts) {
+    opts = opts || {};
+    if (!items || !items.length) return '<p class="cp-hint">' + cpEsc(opts.empty || 'Todavía no hay datos.') + '</p>';
+    return '<ol class="cp-gb-rank">' + items.map(function (it) {
+      var reward = opts.reward ? opts.reward(it) : null;
+      return '<li class="cp-gb-rank-row' + (it.posicion <= 3 ? ' is-p' + it.posicion : '') + '">' +
+        '<span class="cp-gb-rank-pos" aria-label="Puesto ' + it.posicion + '">' + it.posicion + '</span>' +
+        '<button type="button" class="cp-gb-rank-name" data-rank-open="' + cpEsc(it.memberId) + '" data-name="' + cpEsc(it.nombre) + '">' + cpEsc(it.nombre) + '</button>' +
+        '<span class="cp-gb-rank-val">' + value(it) + '</span>' +
+        (reward ? '<button type="button" class="cp-btn cp-btn--small" data-reward="' + cpEsc(JSON.stringify(reward)) + '">Premiar</button>' : '') +
+      '</li>';
+    }).join('') + '</ol>';
+  }
+
+  var GB_PREMIOS = ['Una botella de agua', 'Un día de entrenamiento gratis', 'Una bebida hidratante',
+    'Una camiseta de Gymbars', 'Un descuento en tu próxima mensualidad', 'Una semana gratis'];
+
+  /**
+   * Prepara el mensaje de premio para un ganador. r: { type: 'premio_asistencia'|'premio_reto',
+   * memberId, nombre, posicion, periodo?, retoId?, contexto (texto: «noviembre 2026» o el nombre del reto) }.
+   */
+  function gbRewardForm(r) {
+    var modal = gbModal({
+      title: 'Premiar a ' + r.nombre,
+      body: '<p class="cp-hint" style="margin-bottom:12px">Puesto #' + r.posicion + ' · ' + cpEsc(r.contexto || '') +
+          '. Se prepara un mensaje de WhatsApp (y correo, si tiene) con la plantilla «' + cpEsc(GB_TIPOS[r.type]) + '».</p>' +
+        '<div class="cp-gb-form">' +
+          gbField({ name: 'premioSel', label: 'Premio', type: 'select', wide: true,
+            options: GB_PREMIOS.map(function (p) { return [p, p]; }).concat([['__otro', 'Otro…']]) }) +
+          gbField({ name: 'premioOtro', label: 'Escribe el premio', wide: true, placeholder: 'Ej. un shaker de Gymbars' }) +
+        '</div>',
+      foot: [
+        { label: 'Cancelar', onClick: function (h) { h.close(); } },
+        { label: 'Preparar mensaje', kind: 'primary', onClick: function (h) {
+          var data = gbFormData(h.body);
+          var premio = data.premioSel === '__otro' ? data.premioOtro.trim() : data.premioSel;
+          if (!premio) { gbSetErrors(h.body, { premioOtro: 'Escribe el premio.' }); return; }
+          // En el mensaje el premio va en minúscula: «te ganaste: una botella de agua».
+          premio = premio.charAt(0).toLowerCase() + premio.slice(1);
+          gbCall('messages.queue', [{ type: r.type, memberId: r.memberId, premio: premio, periodo: r.periodo, retoId: r.retoId }], function (result) {
+            h.close();
+            if (result.existing && !result.whatsapp) cpToast('Ya se había preparado este premio.', 'warn');
+            gbShowQueued(result, 'Premio para ' + r.nombre);
+          });
+        } }
+      ]
+    });
+    var sel = modal.body.querySelector('[name="premioSel"]');
+    var other = modal.body.querySelector('[data-field="premioOtro"]');
+    other.hidden = true;
+    sel.addEventListener('change', function () { other.hidden = sel.value !== '__otro'; if (!other.hidden) other.querySelector('input').focus(); });
+  }
+
+  // Clics compartidos: abrir la ficha desde un ranking y el botón «Premiar».
+  document.addEventListener('click', function (e) {
+    var reward = e.target.closest('[data-reward]');
+    if (reward) { gbRewardForm(JSON.parse(reward.getAttribute('data-reward'))); return; }
+    var open = e.target.closest('[data-rank-open]');
+    if (open && typeof gbOpenMember === 'function') gbOpenMember(open.getAttribute('data-rank-open'), open.getAttribute('data-name'));
+  });
 
   // ---------- Catálogo de evaluación ----------
 

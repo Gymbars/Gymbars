@@ -25,6 +25,7 @@ code/
 ├── Attendance.gs              # Asistencia (QR/manual), dispositivos y endpoint del tablet
 ├── Triggers.gs                # Automatización diaria y configuración
 ├── Progress.gs                # Panorama: a quién atender, visitas por semana
+├── Rankings.gs                # Ranking de asistencia, retos con puntajes, visitantes que pagan por día
 ├── Wallet.gs                  # Carnet y pase de Google Wallet
 ├── Migration.gs               # Importar los CSV generados desde el Excel
 ├── DemoData.gs                # Datos inventados (solo entorno de pruebas)
@@ -58,7 +59,7 @@ code/
 │   ├── TabRedes/              # Redes sociales e iconos
 │   ├── TabSistema/            # Respaldo, caché, diagnóstico y bitácora
 │   ├── Gestion/               # Utilidades compartidas de las pestañas de gestión
-│   ├── TabProgreso/  TabMiembros/  TabAsistencia/  TabMensajes/  TabAjustes/
+│   ├── TabProgreso/  TabMiembros/  TabAsistencia/  TabRetos/  TabMensajes/  TabAjustes/
 ├── appsscript.json
 ├── .clasp.staging.json        # Proyecto de pruebas (ver ../DEPLOY.md)
 ├── .clasp.prod.json           # Proyecto de producción

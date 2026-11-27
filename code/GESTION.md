@@ -180,3 +180,22 @@ día siguiente), y una hoja nueva trae 1000 filas × 26 columnas (el código agr
   muestra la ficha completa con medidas, evolución del peso y evaluaciones.
 * WhatsApp automático (requiere la API de pago de Meta): la bandeja está pensada para poder conectarla después.
 * Pase firmado de Apple Wallet.
+
+
+## Ranking, retos y visitantes por día
+
+- **Ranking de asistencia**: cuenta los *días distintos* que vino cada miembro en el mes (dos escaneos el mismo
+  día valen uno). Los empates comparten puesto. En **Progreso** se ven el top 3 del mes y los ganadores del mes
+  pasado; la ficha de cada miembro muestra su puesto.
+- **Retos** (pestaña *Retos*, Admin y Coach): cada reto tiene unidad (rep, seg…) y si gana el resultado mayor o
+  el menor. Cuenta el mejor puntaje de cada miembro. Los retos activos muestran su top 3 en Progreso; al cerrar
+  un reto deja de salir ahí. Borrar un reto (con sus puntajes) es solo para Admin.
+- **Premiar**: junto a cada ganador hay un botón que prepara el mensaje `premio_asistencia` o `premio_reto`
+  (WhatsApp y correo) con el premio elegido. Variables extra: `{posicion}` `{premio}` `{valor}` `{mes}` `{reto}`.
+- **Visitantes por día** (*Asistencia → Visitante por día*): quien no es miembro y paga la entrada del día.
+  Se guarda en la pestaña `Visitantes`, no en `Miembros`, así que no recibe recordatorios de mensualidad.
+  El precio sale de `precio_visita` (Ajustes, Q10 por defecto); solo un Admin puede cambiarlo en una visita y
+  ver lo cobrado. Con teléfono se reconocen sus visitas: a partir de 4 en el mes aparece como visitante
+  frecuente en Progreso, para ofrecerle la mensualidad.
+
+Las pestañas `Retos`, `RetoPuntajes` y `Visitantes` se crean solas la primera vez que se usan.

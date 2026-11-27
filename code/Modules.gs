@@ -63,6 +63,18 @@ function gbModuleActions_(ADMIN, ANY) {
     'progress.overview':     { roles: ANY,   fn: gbProgressOverview_ },
     'progress.archiveStale': { roles: ADMIN, fn: gbArchiveStale_ },
 
+    // --- Ranking, retos y visitantes por día ---
+    'rankings.attendance':   { roles: ANY,   fn: gbAttendanceRankingApi_ },
+    'challenges.list':       { roles: ANY,   fn: gbChallengesList_ },
+    'challenges.get':        { roles: ANY,   fn: gbChallengeGet_ },
+    'challenges.save':       { roles: ANY,   fn: gbChallengeSave_ },
+    'challenges.setStatus':  { roles: ANY,   fn: gbChallengeSetStatus_ },
+    'challenges.delete':     { roles: ADMIN, fn: gbChallengeDelete_ },
+    'challenges.addScore':   { roles: ANY,   fn: gbChallengeAddScore_ },
+    'challenges.removeScore':{ roles: ANY,   fn: gbChallengeRemoveScore_ },
+    'dropins.register':      { roles: ANY,   fn: gbDropinRegister_ },
+    'dropins.remove':        { roles: ADMIN, fn: gbDropinRemove_ },
+
     // --- Configuración ---
     'config.get':            { roles: ADMIN, fn: gbConfigGetApi_ },
     'config.set':            { roles: ADMIN, fn: gbConfigSetApi_ }
