@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { loadGas, memSheet } from './gas-sandbox.mjs';
 
 const FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'Measurements.gs',
-  'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
+  'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Rankings.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
 const ADMIN = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const COACH = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const BASE = 'https://script.google.com/macros/s/TEST/exec';

@@ -140,12 +140,12 @@
     if (v) {
       cards.push('<div class="cp-panel cp-gb-podium"><div class="cp-gb-section-head"><h3>Visitantes por día · ' + cpEsc(v.mes) + '</h3></div>' +
         '<p style="font-size:13px;margin:0 0 8px"><b>' + v.visitas + '</b> ' + (v.visitas === 1 ? 'visita' : 'visitas') + ' de <b>' + v.personas + '</b> ' +
-          (v.personas === 1 ? 'persona' : 'personas') + (v.monto != null ? ' · <b>' + gbMoney(v.monto) + '</b> cobrados' : '') + '</p>' +
+          (v.personas === 1 ? 'persona' : 'personas') + '</p>' +
         (v.frecuentes.length
           ? '<p class="cp-hint" style="margin-bottom:6px">Vienen seguido: ofréceles la mensualidad.</p><ul class="cp-gb-plain">' + v.frecuentes.map(function (p) {
               return '<li><span>' + cpEsc(p.nombre) + (p.telefono ? ' <span class="cp-hint">' + cpEsc(p.telefono) + '</span>' : '') + '</span><b>' + p.visitas + ' visitas</b></li>';
             }).join('') + '</ul>'
-          : '<p class="cp-hint">Se registran en Asistencia → Visitante por día (' + gbMoney(v.precio) + ').</p>') +
+          : '<p class="cp-hint">Se registran en Asistencia → Visitante por día.</p>') +
       '</div>');
     }
     return '<div class="cp-gb-section-head" style="margin-top:4px"><h3>Ranking</h3></div><div class="cp-gb-podiums">' + cards.join('') + '</div>';

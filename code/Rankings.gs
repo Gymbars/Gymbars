@@ -410,18 +410,17 @@ function gbDropinsToday_() {
 }
 
 /**
- * Resumen del mes: visitas, personas distintas, ingresos (solo Admin) y visitantes frecuentes
- * (a quienes conviene ofrecer la mensualidad: `frecuentes` = 4 visitas o más).
+ * Resumen del mes: visitas, personas distintas y visitantes frecuentes (a quienes conviene ofrecer la
+ * mensualidad: `frecuentes` = 4 visitas o más). Sin montos: lo ve Progreso, y Progreso no muestra dinero
+ * (los entrenadores también lo ven). Lo cobrado está en Asistencia, solo para Admin.
  */
 function gbDropinSummary_() {
   var period = gbMonthPeriod_(0);
-  var admin = gbIsAdmin_();
-  var people = {}, visits = 0, amount = 0;
+  var people = {}, visits = 0;
   gbListTail_('dropins', 3000).forEach(function (v) {
     var d = gbParseDate_(v.Fecha);
     if (!d || d < period.desde || d >= period.hasta) return;
     visits++;
-    amount += Number(v.Monto) || 0;
     var key = gbDropinKey_(v);
     var p = people[key] = people[key] || { nombre: String(v.Nombre), telefono: String(v.Telefono || ''), visitas: 0 };
     p.visitas++;
@@ -431,7 +430,6 @@ function gbDropinSummary_() {
   var frequent = list.filter(function (p) { return p.visitas >= 4; })
     .sort(function (a, b) { return b.visitas - a.visitas || a.nombre.localeCompare(b.nombre, 'es'); });
   return {
-    mes: period.etiqueta, visitas: visits, personas: list.length, monto: admin ? amount : null,
-    precio: gbConfigNumber_('precio_visita', 10), frecuentes: frequent.slice(0, 8)
+    mes: period.etiqueta, visitas: visits, personas: list.length, frecuentes: frequent.slice(0, 8)
   };
 }

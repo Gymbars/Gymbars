@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { loadGas, memSheet } from './gas-sandbox.mjs';
 
 const FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs',
-  'Measurements.gs', 'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Modules.gs'];
+  'Measurements.gs', 'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Rankings.gs', 'Modules.gs'];
 const ADMIN = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const COACH = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 

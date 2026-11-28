@@ -35,7 +35,7 @@ let lagMs = 0;            // retraso artificial de las respuestas (para ver cóm
 
 const SERVER_FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'DemoData.gs',
   'Measurements.gs', 'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs',
-  'Progress.gs', 'Migration.gs', 'Modules.gs'];
+  'Progress.gs', 'Rankings.gs', 'Migration.gs', 'Modules.gs'];
 
 // Funciones del panel del sitio web (ConfigPanelService.gs): aquí solo se simulan.
 const SITE_STUBS = `
