@@ -1,0 +1,512 @@
+<div class="cp-toolbar">
+  <select id="gb-f-periodo" class="cp-gb-select" data-no-dirty aria-label="Periodo">
+    <option value="mes">Este mes</option>
+    <option value="hoy">Hoy</option>
+    <option value="semana">Esta semana</option>
+    <option value="mes_pasado">Mes pasado</option>
+    <option value="anio">Este año</option>
+    <option value="rango">Elegir fechas…</option>
+  </select>
+  <span id="gb-f-dates" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap" hidden>
+    <input type="date" id="gb-f-desde" style="width:auto" aria-label="Desde" data-no-dirty>
+    <span class="cp-hint">a</span>
+    <input type="date" id="gb-f-hasta" style="width:auto" aria-label="Hasta" data-no-dirty>
+    <button type="button" class="cp-btn cp-btn--small" id="gb-f-apply">Aplicar</button>
+  </span>
+  <span class="cp-spacer"></span>
+  <button type="button" class="cp-btn" id="gb-f-refresh">Actualizar</button>
+  <button type="button" class="cp-btn" id="gb-f-new-expense">Registrar gasto</button>
+  <button type="button" class="cp-btn cp-btn--primary" id="gb-f-new-product">Nuevo producto</button>
+</div>
+
+<div id="gb-f-stats" class="cp-gb-stats"></div>
+
+<div class="cp-gb-cols cp-gb-cols--aligned" id="gb-f-main" hidden>
+  <div class="cp-gb-section-head">
+    <h3 id="gb-f-prod-title">Venta rápida y productos</h3>
+    <label class="cp-hint" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+      <input type="checkbox" id="gb-f-show-inactive" data-no-dirty> Mostrar inactivos
+    </label>
+  </div>
+  <div id="gb-f-products"></div>
+
+  <div>
+    <div class="cp-panel" id="gb-f-chart-panel">
+      <div class="cp-gb-section-head">
+        <h3>Últimos 6 meses</h3>
+        <span class="cp-gb-weeks-legend" id="gb-f-chart-legend" hidden>
+          <span><i class="is-members"></i>Ingresos</span>
+          <span><i class="is-expenses"></i>Gastos</span>
+        </span>
+      </div>
+      <div id="gb-f-months"></div>
+    </div>
+
+    <div class="cp-panel">
+      <div class="cp-gb-section-head"><h3 id="gb-f-today-title">Caja de hoy</h3></div>
+      <div id="gb-f-today"></div>
+    </div>
+  </div>
+</div>
+
+<div class="cp-gb-section" id="gb-f-mov-sec" hidden>
+  <div class="cp-gb-section-head"><h3 id="gb-f-mov-title">Movimientos</h3></div>
+  <div class="cp-toolbar">
+    <div class="cp-gb-searchbox cp-gb-search" role="search">
+      <svg class="cp-gb-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+      <input type="search" id="gb-f-q" placeholder="Buscar por producto, miembro, concepto o nota" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="Buscar movimiento" data-no-dirty>
+      <button type="button" class="cp-gb-search-clear" id="gb-f-q-clear" aria-label="Borrar búsqueda" hidden>&times;</button>
+      <button type="button" class="cp-gb-search-btn" id="gb-f-q-btn">Buscar</button>
+    </div>
+    <select id="gb-f-tipo" class="cp-gb-select" data-no-dirty aria-label="Tipo de movimiento">
+      <option value="">Todos los movimientos</option>
+      <option value="venta">Ventas de productos</option>
+      <option value="mensualidad">Mensualidades</option>
+      <option value="visitante">Visitantes por día</option>
+      <option value="gasto">Gastos</option>
+    </select>
+  </div>
+  <div id="gb-f-mov-summary" class="cp-gb-summary"></div>
+  <div id="gb-f-movements"></div>
+</div>
+
+<div id="gb-f-skeleton"></div>
+
+<script>
+  // ============================================================
+  // ===  Finanzas: ingresos, productos, ventas y gastos  =======
+  // ============================================================
+
+  var GBF = { data: null, seq: 0, query: '', tipo: '', showInactive: false };
+
+  function gbShowFinances() {
+    gbRefreshMessageBadge();
+    var desde = document.getElementById('gb-f-desde');
+    var hasta = document.getElementById('gb-f-hasta');
+    if (!hasta.value) hasta.value = gbToday();
+    if (!desde.value) desde.value = gbToday().slice(0, 8) + '01';
+    gbLoadFinances();
+  }
+
+  function gbFinanceFilters_() {
+    return {
+      periodo: document.getElementById('gb-f-periodo').value,
+      desde: document.getElementById('gb-f-desde').value,
+      hasta: document.getElementById('gb-f-hasta').value
+    };
+  }
+
+  function gbLoadFinances(silent) {
+    var seq = ++GBF.seq;
+    var skel = document.getElementById('gb-f-skeleton');
+    if (!silent && !GBF.data) skel.innerHTML = gbSkeleton(6);
+    gbCall('finances.overview', [gbFinanceFilters_()], function (r) {
+      if (seq !== GBF.seq) return;
+      skel.innerHTML = '';
+      GBF.data = r;
+      (r.movimientos || []).forEach(function (m) {
+        m._h = gbNorm([m.id, m.concepto, m.detalle, m.fecha].join(' '));
+      });
+      gbRenderFinances();
+    }, { fail: function (msg) { skel.innerHTML = ''; if (!silent) cpToast(msg, 'error'); } });
+  }
+
+  function gbCalcLocalTotal_(p, qty) {
+    var q = Math.max(1, Math.floor(Number(qty) || 1));
+    if (p.promoCantidad >= 2 && p.promoPrecio > 0) {
+      return Math.round((Math.floor(q / p.promoCantidad) * p.promoPrecio + (q % p.promoCantidad) * p.precio) * 100) / 100;
+    }
+    return Math.round(q * p.precio * 100) / 100;
+  }
+
+  function gbPromoText_(p) {
+    return (p.promoCantidad >= 2 && p.promoPrecio > 0)
+      ? p.promoCantidad + ' × ' + gbMoney(p.promoPrecio)
+      : '';
+  }
+
+  function gbRenderFinances() {
+    var o = GBF.data;
+    if (!o) return;
+    document.getElementById('gb-f-main').hidden = false;
+    document.getElementById('gb-f-mov-sec').hidden = false;
+
+    var ing = o.ingresos, gas = o.gastos;
+    document.getElementById('gb-f-stats').innerHTML =
+      '<div class="cp-gb-stat is-ok"><b>' + gbMoney(ing.total) + '</b><span>Ingresos · ' + cpEsc(o.rango.etiqueta) + '</span></div>' +
+      '<div class="cp-gb-stat"><b>' + gbMoney(ing.mensualidades.monto) + '</b><span>Mensualidades (' + gbPlural(ing.mensualidades.cantidad, 'pago', 'pagos') + ')</span></div>' +
+      '<div class="cp-gb-stat"><b>' + gbMoney(ing.visitantes.monto) + '</b><span>Visitantes por día (' + gbPlural(ing.visitantes.cantidad, 'visita', 'visitas') + ')</span></div>' +
+      '<div class="cp-gb-stat"><b>' + gbMoney(ing.productos.monto) + '</b><span>Productos (' + gbPlural(ing.productos.unidades, 'unidad', 'unidades') + ')</span></div>' +
+      '<div class="cp-gb-stat ' + (gas.monto > 0 ? 'is-warn' : '') + '"><b>' + gbMoney(gas.monto) + '</b><span>Gastos (' + gbPlural(gas.cantidad, 'gasto', 'gastos') + ')</span></div>' +
+      '<div class="cp-gb-stat ' + (o.neto < 0 ? 'is-bad' : 'is-ok') + '"><b>' + (o.neto < 0 ? '−' + gbMoney(Math.abs(o.neto)) : gbMoney(o.neto)) + '</b><span>Ganancia neta</span></div>';
+
+    gbRenderProductsList_();
+    gbRenderMonthsChart_(o.meses || []);
+    gbRenderTodayBox_(o.hoy);
+    document.getElementById('gb-f-mov-title').textContent = 'Movimientos · ' + o.rango.etiqueta;
+    gbRenderMovements_();
+  }
+
+  function gbRenderProductsList_() {
+    var box = document.getElementById('gb-f-products');
+    var all = (GBF.data && GBF.data.productos) || [];
+    var shown = all.filter(function (p) { return GBF.showInactive || p.activo; });
+
+    if (!shown.length) {
+      box.innerHTML = '<div class="cp-empty"><strong>No hay productos activos</strong>' +
+        '<p>Agrega bebidas o snacks con «Nuevo producto» para registrar ventas con un toque.</p></div>';
+      return;
+    }
+
+    box.innerHTML = '<div class="cp-gb-list">' + shown.map(function (p) {
+      var promo = gbPromoText_(p);
+      var hasStock = p.stock !== '' && p.stock !== null;
+      var outOfStock = hasStock && p.stock <= 0;
+      var canPromo = promo && (!hasStock || p.stock >= p.promoCantidad);
+      var stockChip = '';
+      if (hasStock) {
+        stockChip = p.stock <= 0
+          ? ' <span class="cp-gb-chip is-bad">Agotado</span>'
+          : p.stock <= 5
+            ? ' <span class="cp-gb-chip is-warn">Stock: ' + p.stock + '</span>'
+            : ' <span class="cp-gb-chip">Stock: ' + p.stock + '</span>';
+      }
+      if (!p.activo) stockChip += ' <span class="cp-gb-chip">Inactivo</span>';
+
+      var sub = gbMoney(p.precio) + ' c/u' +
+        (promo ? ' · Promo ' + promo : '') +
+        (p.vendidosPeriodo ? ' · ' + gbPlural(p.vendidosPeriodo, 'vendido', 'vendidos') + ' (' + gbMoney(p.ingresosPeriodo) + ')' : '');
+
+      var actions = '';
+      if (p.activo) {
+        actions += '<button type="button" class="cp-btn cp-btn--primary cp-btn--small" data-sell="' + cpEsc(p.productoId) + '" data-qty="1"' +
+          (outOfStock ? ' disabled' : '') + '>+1 · ' + gbMoney(p.precio) + '</button>';
+        if (promo) {
+          actions += '<button type="button" class="cp-btn cp-btn--small cp-gb-btn-promo" data-sell="' + cpEsc(p.productoId) + '" data-qty="' + p.promoCantidad + '"' +
+            (!canPromo ? ' disabled' : '') + '>' + cpEsc(promo) + '</button>';
+        }
+        actions += '<button type="button" class="cp-btn cp-btn--small" data-sell-custom="' + cpEsc(p.productoId) + '"' +
+          (outOfStock ? ' disabled' : '') + '>Más…</button>';
+      }
+      actions += '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-edit-prod="' + cpEsc(p.productoId) + '">Editar</button>';
+
+      return '<div class="cp-gb-row cp-gb-row--static cp-gb-prod-row' + (!p.activo ? ' is-muted' : '') + '">' +
+        '<div><div class="cp-gb-name">' + cpEsc(p.nombre) + stockChip + '</div>' +
+          '<div class="cp-gb-sub">' + cpEsc(sub) + '</div></div>' +
+        '<div class="cp-gb-cell-end">' + actions + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function gbRenderMonthsChart_(months) {
+    var hasExpenses = months.some(function (m) { return m.gastos > 0; });
+    document.getElementById('gb-f-chart-legend').hidden = !hasExpenses;
+    var maxVal = Math.max.apply(null, months.map(function (m) { return Math.max(m.ingresos, m.gastos); }).concat([1]));
+
+    document.getElementById('gb-f-months').innerHTML = '<div class="cp-gb-weeks">' + months.map(function (m) {
+      var ih = m.ingresos > 0 ? Math.max(Math.round((m.ingresos / maxVal) * 100), 5) : 2;
+      var gh = Math.max(Math.round((m.gastos / maxVal) * 100), 5);
+      var inTip = m.mes + ' · Ingresos: ' + gbMoney(m.ingresos) +
+        ' (Mensualidades ' + gbMoney(m.mensualidades) + ', Visitantes ' + gbMoney(m.visitantes) + ', Productos ' + gbMoney(m.productos) + ')';
+      var exTip = m.mes + ' · Gastos: ' + gbMoney(m.gastos) + ' · Neto: ' + (m.neto < 0 ? '−' + gbMoney(Math.abs(m.neto)) : gbMoney(m.neto));
+      return '<div class="cp-gb-week">' +
+        '<div class="cp-gb-week-bars">' +
+          '<div class="cp-gb-week-col" style="width:28px" tabindex="0" role="img" aria-label="' + cpEsc(inTip) + '" data-f-tip="' + cpEsc(inTip) + '">' +
+            '<b>' + gbMoney(m.ingresos) + '</b><i style="height:' + ih + '%"></i></div>' +
+          (m.gastos > 0
+            ? '<div class="cp-gb-week-col is-visitors is-expenses" tabindex="0" role="img" aria-label="' + cpEsc(exTip) + '" data-f-tip="' + cpEsc(exTip) + '">' +
+                '<em>' + gbMoney(m.gastos) + '</em><i style="height:' + gh + '%"></i></div>'
+            : '') +
+        '</div>' +
+        '<span>' + cpEsc(m.corto) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function gbRenderTodayBox_(h) {
+    if (!h) return;
+    document.getElementById('gb-f-today-title').textContent = 'Caja de hoy · ' + gbDate(h.fecha);
+    var rows = [
+      ['Mensualidades cobradas', gbMoney(h.mensualidades), ''],
+      ['Visitantes por día', gbMoney(h.visitantes), ''],
+      ['Ventas de productos', gbMoney(h.productos), ''],
+      ['Gastos de hoy', h.gastos > 0 ? '−' + gbMoney(h.gastos) : gbMoney(0), h.gastos > 0 ? 'color:var(--cp-danger)' : '']
+    ];
+    document.getElementById('gb-f-today').innerHTML =
+      '<ul class="cp-gb-plain">' + rows.map(function (r) {
+        return '<li><span style="color:var(--cp-muted)">' + r[0] + '</span><b style="' + r[2] + '">' + r[1] + '</b></li>';
+      }).join('') + '</ul>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--cp-line);font-size:13px">' +
+        '<b>Neto hoy</b><b style="color:' + (h.neto < 0 ? 'var(--cp-danger)' : 'var(--cp-ok)') + '">' +
+        (h.neto < 0 ? '−' + gbMoney(Math.abs(h.neto)) : gbMoney(h.neto)) + '</b></div>';
+  }
+
+  var GB_MOV_LABELS = {
+    mensualidad: ['Mensualidad', 'is-info'],
+    visitante: ['Visitante', ''],
+    venta: ['Producto', 'is-ok'],
+    gasto: ['Gasto', 'is-bad']
+  };
+
+  function gbRenderMovements_() {
+    var o = GBF.data;
+    if (!o) return;
+    var list = document.getElementById('gb-f-movements');
+    var summary = document.getElementById('gb-f-mov-summary');
+    var words = gbNorm(GBF.query).split(/\s+/).filter(Boolean);
+    var items = (o.movimientos || []).filter(function (m) {
+      if (GBF.tipo && m.tipo !== GBF.tipo) return false;
+      for (var i = 0; i < words.length; i++) if (m._h.indexOf(words[i]) === -1) return false;
+      return true;
+    });
+
+    var filtered = words.length > 0 || !!GBF.tipo;
+    var sumPos = 0, sumNeg = 0;
+    items.forEach(function (m) { if (m.signo < 0) sumNeg += m.monto; else sumPos += m.monto; });
+    summary.innerHTML = '<span><b>' + items.length + '</b> ' + (items.length === 1 ? 'movimiento' : 'movimientos') +
+      (filtered ? ' (de ' + o.totalMovimientos + ')' : '') + '</span>' +
+      (filtered && sumPos > 0 ? '<span>Ingresos filtrados: <b>' + gbMoney(sumPos) + '</b></span>' : '') +
+      (filtered && sumNeg > 0 ? '<span>Gastos filtrados: <b>' + gbMoney(sumNeg) + '</b></span>' : '');
+
+    if (!items.length) {
+      list.innerHTML = '<div class="cp-empty"><strong>' + (filtered ? 'Sin movimientos que coincidan' : 'Todavía no hay movimientos en este periodo') + '</strong>' +
+        '<p>' + (filtered ? 'Prueba con otra búsqueda o cambia el filtro.' : 'Las mensualidades, entradas por día, ventas de productos y gastos aparecerán aquí.') + '</p></div>';
+      return;
+    }
+
+    list.innerHTML = '<div class="cp-gb-list">' + items.map(function (m) {
+      var tag = GB_MOV_LABELS[m.tipo] || [m.tipo, ''];
+      var amountHtml = m.signo < 0
+        ? '<b style="color:var(--cp-danger);font-variant-numeric:tabular-nums">−' + gbMoney(m.monto) + '</b>'
+        : '<b style="color:var(--cp-ok);font-variant-numeric:tabular-nums">+' + gbMoney(m.monto) + '</b>';
+      return '<div class="cp-gb-row cp-gb-row--static cp-gb-mov-row">' +
+        '<div class="cp-gb-sub" style="font-variant-numeric:tabular-nums">' + cpEsc(gbDate(m.fecha)) + '</div>' +
+        '<div><div class="cp-gb-name">' + cpEsc(m.concepto) + '</div><div class="cp-gb-sub">' + cpEsc(m.detalle) + '</div></div>' +
+        '<div><span class="cp-gb-chip ' + tag[1] + '">' + tag[0] + '</span></div>' +
+        '<div class="cp-gb-cell-end" style="align-items:center;gap:10px">' + amountHtml +
+          (m.canDelete ? '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rm-mov="' + cpEsc(m.id) + '" data-mov-kind="' + cpEsc(m.tipo) + '">Anular</button>' : '') +
+        '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function gbProductById_(id) {
+    return ((GBF.data && GBF.data.productos) || []).filter(function (p) { return p.productoId === id; })[0] || null;
+  }
+
+  // ---------- Venta rápida y venta con cantidad personalizada ----------
+
+  function gbQuickSell_(productoId, qty) {
+    var p = gbProductById_(productoId);
+    if (!p) return;
+    gbCall('sales.register', [{ productoId: productoId, cantidad: Number(qty) || 1 }], function (r) {
+      if (!r.ok) { cpToast(r.message || 'No se pudo registrar la venta.', 'warn'); return; }
+      cpToast('Venta registrada: ' + r.venta.producto + (r.venta.cantidad > 1 ? ' × ' + r.venta.cantidad : '') + ' (' + gbMoney(r.venta.total) + ').', 'ok');
+      gbLoadFinances(true);
+    });
+  }
+
+  function gbCustomSaleModal_(p) {
+    var promo = gbPromoText_(p);
+    var modal = gbModal({
+      title: 'Vender · ' + p.nombre, size: 'sm',
+      body: '<p class="cp-hint" style="margin-bottom:12px">Precio unitario: <b>' + gbMoney(p.precio) + '</b>' +
+        (promo ? ' · Promoción automática: <b>' + cpEsc(promo) + '</b>' : '') +
+        (p.stock !== '' ? ' · Disponibles: <b>' + p.stock + '</b>' : '') + '</p>' +
+        '<div class="cp-gb-form">' +
+          gbField({ name: 'cantidad', label: 'Cantidad', type: 'number', value: 1, attrs: 'min="1" max="1000" step="1" inputmode="numeric"' }) +
+          gbField({ name: 'total', label: 'Total a cobrar (Q)', type: 'number', value: p.precio, attrs: 'min="0" step="0.5" inputmode="decimal"' }) +
+          gbField({ name: 'fecha', label: 'Fecha', type: 'date', value: gbToday() }) +
+          gbField({ name: 'nota', label: 'Nota (opcional)', value: '', placeholder: 'Ej. efectivo, transferencia…' }) +
+        '</div>',
+      foot: [
+        { label: 'Cancelar', onClick: function (h) { h.close(); } },
+        { label: 'Registrar venta', kind: 'primary', onClick: function (h) {
+          var data = gbFormData(h.body);
+          data.productoId = p.productoId;
+          gbCall('sales.register', [data], function (r) {
+            if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
+            h.close();
+            cpToast('Venta registrada: ' + gbMoney(r.venta.total) + '.', 'ok');
+            gbLoadFinances(true);
+          });
+        } }
+      ]
+    });
+    var qtyInput = modal.body.querySelector('[name="cantidad"]');
+    var totalInput = modal.body.querySelector('[name="total"]');
+    var manualTotal = false;
+    totalInput.addEventListener('input', function () { manualTotal = true; });
+    qtyInput.addEventListener('input', function () {
+      if (!manualTotal) totalInput.value = gbCalcLocalTotal_(p, qtyInput.value);
+    });
+  }
+
+  // ---------- Crear / editar producto ----------
+
+  function gbProductModal_(p) {
+    var editing = !!p;
+    p = p || { nombre: '', precio: '', promoCantidad: '', promoPrecio: '', stock: '', activo: true };
+    var modal = gbModal({
+      title: editing ? 'Editar producto' : 'Nuevo producto',
+      body: '<div class="cp-gb-form">' +
+        gbField({ name: 'nombre', label: 'Nombre del producto', value: p.nombre, wide: true, placeholder: 'Ej. Botella de agua, Barra de proteína…' }) +
+        gbField({ name: 'precio', label: 'Precio unitario (Q)', type: 'number', value: p.precio, attrs: 'min="0.5" step="0.5" inputmode="decimal"', placeholder: '3' }) +
+        gbField({ name: 'stock', label: 'Stock disponible (opcional)', type: 'number', value: p.stock, attrs: 'min="0" step="1" inputmode="numeric"',
+          placeholder: 'Vacío = sin límite', hint: 'Si indicas unidades, cada venta las descuenta automáticamente.' }) +
+        gbField({ name: 'promoCantidad', label: 'Promo: cantidad (opcional)', type: 'number', value: p.promoCantidad, attrs: 'min="2" step="1" inputmode="numeric"',
+          placeholder: 'Ej. 2', hint: 'Ej. 2 unidades por Q5.' }) +
+        gbField({ name: 'promoPrecio', label: 'Promo: precio total (Q)', type: 'number', value: p.promoPrecio, attrs: 'min="1" step="0.5" inputmode="decimal"',
+          placeholder: 'Ej. 5' }) +
+        (editing ? gbField({ name: 'activo', label: 'Estado', type: 'select', value: p.activo ? 'Si' : 'No',
+          options: [['Si', 'Activo (visible en venta rápida)'], ['No', 'Inactivo (oculto)']] }) : '') +
+      '</div>',
+      foot: (editing ? [{
+        label: 'Eliminar', kind: 'danger', onClick: function (h) {
+          gbConfirm('¿Eliminar «' + p.nombre + '» del catálogo? Las ventas ya registradas se conservan en el historial.',
+            { title: 'Eliminar producto', okLabel: 'Eliminar', danger: true }, function () {
+            gbCall('products.delete', [p.productoId], function () {
+              h.close();
+              cpToast('Producto eliminado.', 'ok');
+              gbLoadFinances(true);
+            });
+          });
+        }
+      }] : []).concat([
+        { label: 'Cancelar', onClick: function (h) { h.close(); } },
+        { label: editing ? 'Guardar cambios' : 'Crear producto', kind: 'primary', onClick: function (h) {
+          var data = gbFormData(h.body);
+          if (editing) data.productoId = p.productoId;
+          gbCall('products.save', [data], function (r) {
+            if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
+            h.close();
+            cpToast(editing ? 'Producto actualizado.' : 'Producto creado.', 'ok');
+            gbLoadFinances(true);
+          });
+        } }
+      ])
+    });
+    void modal;
+  }
+
+  // ---------- Registrar gasto ----------
+
+  function gbExpenseModal_() {
+    var cats = (GBF.data && GBF.data.categoriasGasto) || ['Productos', 'Servicios', 'Equipo', 'Mantenimiento', 'Otro'];
+    gbModal({
+      title: 'Registrar gasto', size: 'sm',
+      body: '<div class="cp-gb-form">' +
+        gbField({ name: 'concepto', label: 'Concepto', wide: true, placeholder: 'Ej. Compra de pacas de agua, snacks, limpieza…' }) +
+        gbField({ name: 'monto', label: 'Monto (Q)', type: 'number', attrs: 'min="0.5" step="0.5" inputmode="decimal"', placeholder: '0' }) +
+        gbField({ name: 'categoria', label: 'Categoría', type: 'select', value: 'Productos',
+          options: cats.map(function (c) { return [c, c]; }) }) +
+        gbField({ name: 'fecha', label: 'Fecha', type: 'date', value: gbToday() }) +
+        gbField({ name: 'nota', label: 'Nota (opcional)', placeholder: 'Proveedor, factura…' }) +
+      '</div>',
+      foot: [
+        { label: 'Cancelar', onClick: function (h) { h.close(); } },
+        { label: 'Guardar gasto', kind: 'primary', onClick: function (h) {
+          var data = gbFormData(h.body);
+          gbCall('expenses.register', [data], function (r) {
+            if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
+            h.close();
+            cpToast('Gasto registrado (' + gbMoney(r.gasto.monto) + ').', 'ok');
+            gbLoadFinances(true);
+          });
+        } }
+      ]
+    });
+  }
+
+  // ---------- Eventos ----------
+
+  document.getElementById('gb-f-periodo').addEventListener('change', function (e) {
+    var custom = e.target.value === 'rango';
+    document.getElementById('gb-f-dates').hidden = !custom;
+    if (!custom) gbLoadFinances();
+  });
+  document.getElementById('gb-f-apply').addEventListener('click', function () { gbLoadFinances(); });
+  document.getElementById('gb-f-refresh').addEventListener('click', function () { gbLoadFinances(); });
+  document.getElementById('gb-f-new-product').addEventListener('click', function () { gbProductModal_(null); });
+  document.getElementById('gb-f-new-expense').addEventListener('click', function () { gbExpenseModal_(); });
+  document.getElementById('gb-f-show-inactive').addEventListener('change', function (e) {
+    GBF.showInactive = e.target.checked;
+    gbRenderProductsList_();
+  });
+  document.getElementById('gb-f-tipo').addEventListener('change', function (e) {
+    GBF.tipo = e.target.value;
+    gbRenderMovements_();
+  });
+  gbBindSearchBox('gb-f-q',
+    function (text) { GBF.query = text; gbRenderMovements_(); },
+    function (text) { GBF.query = text; gbRenderMovements_(); },
+    function (text) { GBF.query = text; gbRenderMovements_(); });
+
+  document.getElementById('gb-f-products').addEventListener('click', function (e) {
+    var sell = e.target.closest('[data-sell]');
+    if (sell) { gbQuickSell_(sell.getAttribute('data-sell'), sell.getAttribute('data-qty')); return; }
+    var custom = e.target.closest('[data-sell-custom]');
+    if (custom) { var p = gbProductById_(custom.getAttribute('data-sell-custom')); if (p) gbCustomSaleModal_(p); return; }
+    var edit = e.target.closest('[data-edit-prod]');
+    if (edit) { var pr = gbProductById_(edit.getAttribute('data-edit-prod')); if (pr) gbProductModal_(pr); }
+  });
+
+  document.getElementById('gb-f-movements').addEventListener('click', function (e) {
+    var rm = e.target.closest('[data-rm-mov]');
+    if (!rm) return;
+    var id = rm.getAttribute('data-rm-mov');
+    var isSale = rm.getAttribute('data-mov-kind') === 'venta';
+    gbConfirm(isSale ? '¿Anular esta venta? Si el producto controla stock, las unidades se devolverán al inventario.' : '¿Eliminar este gasto?',
+      { title: isSale ? 'Anular venta' : 'Eliminar gasto', okLabel: isSale ? 'Anular venta' : 'Eliminar', danger: true }, function () {
+      gbCall(isSale ? 'sales.remove' : 'expenses.remove', [id], function () {
+        cpToast(isSale ? 'Venta anulada.' : 'Gasto eliminado.', 'ok');
+        gbLoadFinances(true);
+      });
+    });
+  });
+
+  // Tooltip compartido para las barras mensuales de Finanzas (sin negritas).
+  (function initFinanceChartTooltip() {
+    var active = null, hideTimer = null;
+    function getTip() {
+      var tip = document.getElementById('gb-week-tip');
+      if (!tip) {
+        tip = document.createElement('div');
+        tip.id = 'gb-week-tip';
+        tip.className = 'cp-gb-tip';
+        tip.setAttribute('role', 'tooltip');
+        tip.hidden = true;
+        document.body.appendChild(tip);
+      }
+      return tip;
+    }
+    function show(el) {
+      clearTimeout(hideTimer);
+      active = el;
+      var box = getTip();
+      box.textContent = el.getAttribute('data-f-tip') || '';
+      box.hidden = false;
+      var anchor = el.firstElementChild || el;
+      var r = anchor.getBoundingClientRect(), col = el.getBoundingClientRect(), tr = box.getBoundingClientRect();
+      var left = Math.max(8, Math.min(window.innerWidth - tr.width - 8, col.left + col.width / 2 - tr.width / 2));
+      var top = r.top - tr.height - 6;
+      if (top < 8) top = col.bottom + 6;
+      box.style.left = Math.round(left) + 'px';
+      box.style.top = Math.round(top) + 'px';
+    }
+    function hide() { clearTimeout(hideTimer); active = null; var t = document.getElementById('gb-week-tip'); if (t) t.hidden = true; }
+    function scheduleHide() { clearTimeout(hideTimer); hideTimer = setTimeout(hide, 90); }
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target.closest('#pane-finanzas [data-f-tip]');
+      if (el) show(el); else if (active) scheduleHide();
+    });
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest('#pane-finanzas [data-f-tip]');
+      if (el) show(el); else if (active) hide();
+    });
+    document.addEventListener('focusin', function (e) {
+      var el = e.target.closest('#pane-finanzas [data-f-tip]');
+      if (el) show(el); else if (active) hide();
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && active) hide(); });
+  })();
+</script>

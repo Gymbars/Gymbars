@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { loadGas, memSheet } from './gas-sandbox.mjs';
 
 const FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'Measurements.gs',
-  'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Rankings.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
+  'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Rankings.gs', 'Finances.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
 const ADMIN = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const COACH = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const BASE = 'https://script.google.com/macros/s/TEST/exec';
@@ -1011,4 +1011,56 @@ test('seguimiento: apagado no archiva nada, un miembro nuevo sin movimientos cue
   assert.equal(h.plain(h.admin('config.get')).reglas.seguimiento_dias.max, 730);
   assert.throws(() => h.admin('config.set', 'seguimiento_dias', '99999'), /no válido/);
   assert.equal(h.plain(h.admin('config.set', 'seguimiento_dias', '45')).ok, true);
+});
+
+test('finanzas y productos: agua Q3 / 2xQ5, snacks Q10 y Q15, stock opcional, gastos y acceso Admin + Coach', () => {
+  const h = env();
+  const m = h.addMember({ Nombres: 'Ana', Apellidos: 'López' });
+  h.admin('payments.register', { memberId: m.MemberID, monto: 150, fecha: ymd(today()) });
+  h.coach('dropins.register', { nombre: 'Visitante', telefono: '55110000' }); // Q10
+
+  // Siembra automática de los productos iniciales del gimnasio; Coach tiene acceso completo
+  const init = h.plain(h.coach('products.list'));
+  assert.equal(init.items.length, 3);
+  const water = init.items.find(p => p.precio === 3);
+  assert.equal(water.promoCantidad, 2);
+  assert.equal(water.promoPrecio, 5);
+  assert.equal(water.stock, '');
+
+  // Promoción automática por volumen: 1 = Q3, 2 = Q5, 3 = Q8
+  assert.equal(h.plain(h.coach('sales.register', { productoId: water.productoId, cantidad: 1 })).venta.total, 3);
+  assert.equal(h.plain(h.coach('sales.register', { productoId: water.productoId, cantidad: 2 })).venta.total, 5);
+  assert.equal(h.plain(h.coach('sales.register', { productoId: water.productoId, cantidad: 3 })).venta.total, 8);
+
+  // Crear un producto con stock opcional: descuenta al vender, bloquea al agotarse y restaura al anular
+  const created = h.plain(h.coach('products.save', { nombre: 'Barra proteica', precio: 12, stock: 2 }));
+  assert.equal(created.ok, true);
+  assert.equal(created.producto.stock, 2);
+  const sale = h.plain(h.coach('sales.register', { productoId: created.producto.productoId, cantidad: 2 }));
+  assert.equal(sale.ok, true);
+  assert.equal(sale.venta.total, 24);
+  assert.equal(sale.producto.stock, 0);
+  const out = h.plain(h.coach('sales.register', { productoId: created.producto.productoId, cantidad: 1 }));
+  assert.equal(out.ok, false);
+  assert.match(out.message, /stock/i);
+  h.coach('sales.remove', sale.venta.ventaId);
+  assert.equal(h.plain(h.coach('products.list')).items.find(p => p.productoId === created.producto.productoId).stock, 2);
+
+  // Validación de promociones mal configuradas (2 x Q7 cuando c/u vale Q3)
+  assert.equal(h.plain(h.coach('products.save', { nombre: 'Mal', precio: 3, promoCantidad: 2, promoPrecio: 6 })).ok, false);
+
+  // Gastos y ganancia neta
+  const exp = h.plain(h.coach('expenses.register', { concepto: 'Pacas de agua', categoria: 'Productos', monto: 20 }));
+  assert.equal(exp.ok, true);
+
+  const ov = h.plain(h.coach('finances.overview', { periodo: 'mes' }));
+  // Ingresos: 150 (mensualidad) + 10 (visitante) + (3 + 5 + 8 = 16 de agua) = 176; Gastos: 20; Neto: 156
+  assert.equal(ov.ingresos.mensualidades.monto, 150);
+  assert.equal(ov.ingresos.visitantes.monto, 10);
+  assert.equal(ov.ingresos.productos.monto, 16);
+  assert.equal(ov.ingresos.productos.unidades, 6);
+  assert.equal(ov.ingresos.total, 176);
+  assert.equal(ov.gastos.monto, 20);
+  assert.equal(ov.neto, 156);
+  assert.equal(ov.hoy.neto, 156);
 });

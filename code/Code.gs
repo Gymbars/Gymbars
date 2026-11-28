@@ -260,6 +260,7 @@ function onOpen() {
     .addItem('Miembros y pagos', 'gbOpenMembersPanel_')
     .addItem('Mensajes pendientes', 'gbOpenMessagesPanel_')
     .addItem('Asistencia de hoy', 'gbOpenAttendancePanel_')
+    .addItem('Finanzas y productos', 'gbOpenFinancesPanel_')
     .addItem('Progreso', 'gbOpenProgressPanel_')
     .addSeparator()
     .addItem('Abrir sitio web', 'showWebsiteUrl_')
@@ -277,6 +278,7 @@ function onOpen() {
 function gbOpenMembersPanel_() { showAdminPanel('miembros'); }
 function gbOpenMessagesPanel_() { showAdminPanel('mensajes'); }
 function gbOpenAttendancePanel_() { showAdminPanel('asistencia'); }
+function gbOpenFinancesPanel_() { showAdminPanel('finanzas'); }
 function gbOpenProgressPanel_() { showAdminPanel('progreso'); }
 
 function showWebsiteUrl_() {

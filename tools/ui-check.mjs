@@ -316,6 +316,31 @@ try {
     await b.waitFor('#gb-rt-found [data-pick]');
     await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
 
+    // --- Finanzas y productos (agua Q3 / 2×Q5, snacks Q10 y Q15, stock opcional y gastos)
+    await b.click('[data-tab="finanzas"]');
+    await b.waitFor('#gb-f-products .cp-gb-prod-row');
+    const finAlign = JSON.parse(await b.evaluate(`(function(){
+      var p = document.querySelector('#gb-f-products > :first-child').getBoundingClientRect();
+      var c = document.getElementById('gb-f-chart-panel').getBoundingClientRect();
+      return JSON.stringify({ diff: Math.abs(p.top - c.top) });
+    })()`));
+    assert.ok(finAlign.diff <= 1, 'Productos y gráfica de Finanzas alineados arriba: diff=' + finAlign.diff);
+    assert.equal(await b.count('#gb-f-q-btn'), 1, 'botón Buscar en Finanzas');
+    // Venta rápida con promoción 2 × Q5
+    await b.click('#gb-f-products .cp-gb-btn-promo');
+    await b.waitFor('#gb-f-movements .cp-gb-mov-row');
+    await b.click('#gb-f-new-expense');
+    await b.waitFor('.cp-gb-modal [name="concepto"]');
+    await b.type('.cp-gb-modal [name="concepto"]', 'Compra de agua');
+    await b.type('.cp-gb-modal [name="monto"]', '25');
+    await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
+    await sleep(400);
+    await b.type('#gb-f-q', 'a');
+    await b.waitFor('#gb-f-movements .cp-gb-mov-row');
+    await b.click('#gb-f-q-clear');
+    await b.shot(join(OUT, '17-finanzas.png'));
+    log('Finanzas: venta rápida 2×Q5, gasto registrado y búsqueda de movimientos');
+
     // --- Ajustes
     await b.click('[data-tab="ajustes"]');
     await b.waitFor('#gb-s-toggle');
@@ -468,8 +493,12 @@ try {
     const hidden = await c.evaluate(`Array.prototype.every.call(document.querySelectorAll('[data-role="admin"]'), function(e){ return e.hidden; })`);
     assert.equal(hidden, true, 'las opciones de Admin están ocultas');
     const navTabs = await c.evaluate(`Array.prototype.filter.call(document.querySelectorAll('.cp-nav-item'), function(e){ return !e.hidden; }).map(function(e){ return e.getAttribute('data-tab'); }).join(',')`);
-    assert.equal(navTabs, 'progreso,miembros,asistencia,retos,mensajes');
+    assert.equal(navTabs, 'progreso,miembros,asistencia,retos,mensajes,finanzas');
     log('Menú del entrenador: ' + navTabs);
+    await c.click('[data-tab="finanzas"]');
+    await c.waitFor('#gb-f-products .cp-gb-prod-row');
+    await c.click('[data-tab="progreso"]');
+    await c.waitFor('#gb-progress .cp-gb-stat');
     await c.shot(join(OUT, '20-coach-progreso.png'));
 
     await c.click('[data-tab="miembros"]');

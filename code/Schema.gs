@@ -145,6 +145,35 @@ function gbSchema_() {
       text: ['VisitaID', 'Telefono'],
       autoCreate: true
     },
+    products: {
+      name: 'Productos',
+      headers: ['ProductoID', 'Nombre', 'Precio', 'PromoCantidad', 'PromoPrecio', 'Stock', 'Activo', 'CreadoEn'],
+      id: { field: 'ProductoID', prefix: 'PR-', pad: 3 },
+      dateTimes: ['CreadoEn'],
+      numbers: ['Precio', 'PromoCantidad', 'PromoPrecio', 'Stock'],
+      text: ['ProductoID'],
+      lists: { Activo: ['Si', 'No'] },
+      autoCreate: true
+    },
+    sales: {
+      name: 'Ventas',
+      headers: ['VentaID', 'Fecha', 'FechaHora', 'ProductoID', 'Producto', 'Cantidad', 'Total', 'Nota', 'RegistradoPor'],
+      id: { field: 'VentaID', prefix: 'VN-', pad: 5 },
+      dates: ['Fecha'],
+      dateTimes: ['FechaHora'],
+      numbers: ['Cantidad', 'Total'],
+      text: ['VentaID', 'ProductoID'],
+      autoCreate: true
+    },
+    expenses: {
+      name: 'Gastos',
+      headers: ['GastoID', 'Fecha', 'Concepto', 'Categoria', 'Monto', 'Nota', 'RegistradoPor'],
+      id: { field: 'GastoID', prefix: 'GS-', pad: 5 },
+      dates: ['Fecha'],
+      numbers: ['Monto'],
+      text: ['GastoID'],
+      autoCreate: true
+    },
     config: {
       name: 'ConfigGym',
       headers: ['Clave', 'Valor'],
@@ -291,6 +320,16 @@ function gbConfigSeed_() {
   ];
 }
 
+/** Productos iniciales del gimnasio (agua con promo 2×Q5 y snacks saludables). */
+function gbProductSeed_() {
+  var d = new Date(2026, 0, 1, 12, 0, 0);
+  return [
+    ['PR-001', 'Botella de agua', 3, 2, 5, '', 'Si', d],
+    ['PR-002', 'Snack saludable Q10', 10, '', '', '', 'Si', d],
+    ['PR-003', 'Snack saludable Q15', 15, '', '', '', 'Si', d]
+  ];
+}
+
 /**
  * Crea las pestañas del modelo que falten, con encabezados, formatos,
  * validaciones y datos iniciales. No borra ni sobrescribe nada existente.
@@ -309,6 +348,7 @@ function gbSetupSchemaSheets_(ss) {
   gbSeedIfEmpty_(ss, schema.exercises, gbExerciseSeed_());
   gbSeedIfEmpty_(ss, schema.templates, gbTemplateSeed_());
   gbSeedIfEmpty_(ss, schema.config, gbConfigSeed_());
+  gbSeedIfEmpty_(ss, schema.products, gbProductSeed_());
   return created;
 }
 

@@ -123,9 +123,10 @@ function gbSheet_(key) {
   var spec = gbSpec_(key);
   var sheet = ss_().getSheetByName(spec.name);
   if (!sheet && spec.autoCreate) {
-    // Pestañas nuevas (retos, visitantes…): se crean solas la primera vez, sin pasos manuales tras actualizar.
+    // Pestañas nuevas (retos, visitantes, productos…): se crean solas la primera vez, sin pasos manuales tras actualizar.
     sheet = gbWithLock_(function () {
       gbSetupOneSheet_(ss_(), spec);
+      if (key === 'products' && typeof gbProductSeed_ === 'function') gbSeedIfEmpty_(ss_(), spec, gbProductSeed_());
       return ss_().getSheetByName(spec.name);
     });
   }

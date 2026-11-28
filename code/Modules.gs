@@ -76,6 +76,17 @@ function gbModuleActions_(ADMIN, ANY) {
     'dropins.register':      { roles: ANY,   fn: gbDropinRegister_ },
     'dropins.remove':        { roles: ADMIN, fn: gbDropinRemove_ },
 
+    // --- Finanzas, productos, ventas y gastos ---
+    'finances.overview':     { roles: ANY,   fn: gbFinancesOverview_ },
+    'products.list':         { roles: ANY,   fn: gbProductsList_ },
+    'products.save':         { roles: ANY,   fn: gbProductSave_ },
+    'products.setStatus':    { roles: ANY,   fn: gbProductSetStatus_ },
+    'products.delete':       { roles: ANY,   fn: gbProductDelete_ },
+    'sales.register':        { roles: ANY,   fn: gbSaleRegister_ },
+    'sales.remove':          { roles: ANY,   fn: gbSaleRemove_ },
+    'expenses.register':     { roles: ANY,   fn: gbExpenseRegister_ },
+    'expenses.remove':       { roles: ANY,   fn: gbExpenseRemove_ },
+
     // --- Configuración ---
     'config.get':            { roles: ADMIN, fn: gbConfigGetApi_ },
     'config.set':            { roles: ADMIN, fn: gbConfigSetApi_ }
