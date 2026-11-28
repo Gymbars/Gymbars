@@ -72,6 +72,7 @@ function gbModuleActions_(ADMIN, ANY) {
     'challenges.delete':     { roles: ADMIN, fn: gbChallengeDelete_ },
     'challenges.addScore':   { roles: ANY,   fn: gbChallengeAddScore_ },
     'challenges.removeScore':{ roles: ANY,   fn: gbChallengeRemoveScore_ },
+    'dropins.people':        { roles: ANY,   fn: gbDropinPeople_ },
     'dropins.register':      { roles: ANY,   fn: gbDropinRegister_ },
     'dropins.remove':        { roles: ADMIN, fn: gbDropinRemove_ },
 

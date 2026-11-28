@@ -45,6 +45,7 @@
   /** Recarga la lista desde el servidor (tras guardar algo) y la vuelve a pintar. */
   function gbMembersSearch() {
     gbInvalidateMembers();
+    if (typeof gbInvalidateVisitors === 'function') gbInvalidateVisitors();
     gbGetMembers(function () { gbApplyMembersFilter(); }, { force: true });
   }
 
@@ -360,10 +361,14 @@
 
   // ---------- Formulario: miembro ----------
 
-  function gbMemberForm(member) {
-    var isNew = !member;
+  function gbMemberForm(member, opts) {
+    opts = opts || {};
+    var isNew = !member || !member.memberId;
     var admin = gbIsAdmin();
-    var m = member || { nombres: '', apellidos: '', dpi: '', fechaNacimiento: '', telefono: '', correo: '', genero: '', mensualidad: '', diaPago: new Date().getDate(), estado: 'Activo', notas: '' };
+    var m = Object.assign({
+      nombres: '', apellidos: '', dpi: '', fechaNacimiento: '', telefono: '', correo: '',
+      genero: '', mensualidad: '', diaPago: new Date().getDate(), estado: 'Activo', notas: ''
+    }, member || {});
     var dpiField = (!isNew && !admin)
       ? gbField({ name: 'dpiVista', label: 'DPI', value: m.dpiMasked, attrs: 'disabled', hint: 'Solo un administrador puede ver o cambiar el DPI.' })
       : gbField({ name: 'dpi', label: 'DPI', value: m.dpi, attrs: 'inputmode="numeric" maxlength="13" autocomplete="off"', hint: '13 dígitos, sin guiones. Si es menor de 18 años puedes dejarlo vacío.' });
@@ -383,7 +388,7 @@
     '</div>';
 
     gbModal({
-      title: isNew ? 'Nuevo miembro' : 'Editar datos', body: body,
+      title: opts.title || (isNew ? 'Nuevo miembro' : 'Editar datos'), body: body,
       foot: [
         { label: 'Cancelar', onClick: function (h) { h.close(); } },
         { label: isNew ? 'Registrar miembro' : 'Guardar cambios', kind: 'primary', onClick: function (h) {
@@ -397,7 +402,8 @@
             h.close();
             cpToast(r.created ? 'Miembro registrado.' : 'Cambios guardados.', 'ok');
             gbMembersSearch();
-            if (r.created) gbOpenMember(r.member.memberId); else if (GBM.open) gbReloadFicha();
+            if (opts.onSaved) opts.onSaved(r.member);
+            if (r.created) gbOpenMember(r.member.memberId, r.member.nombre); else if (GBM.open) gbReloadFicha();
           }, { fail: function (msg) { h.busy(false); cpToast(msg, 'error'); } });
         } }
       ]

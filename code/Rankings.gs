@@ -410,6 +410,52 @@ function gbDropinsToday_() {
 }
 
 /**
+ * Personas distintas que han venido como visitantes por día y todavía no son miembros.
+ * Sin montos: lo usan Admin y Coach en Asistencia para volver a registrarles el día o inscribirlos como miembro.
+ */
+function gbDropinPeople_() {
+  var period = gbMonthPeriod_(0);
+  var memberPhones = {}, memberNames = {};
+  gbList_('members').forEach(function (m) {
+    var mp = gbNormPhone_(m.Telefono);
+    if (mp.length === 8) memberPhones[mp] = true;
+    var mn = gbSearchText_(gbFullName_(m)).replace(/\s+/g, ' ').trim();
+    if (mn) memberNames[mn] = true;
+  });
+
+  var people = {};
+  gbListTail_('dropins', 3000).forEach(function (v) {
+    var d = gbParseDate_(v.Fecha);
+    var dateStr = gbFmtDate_(v.Fecha);
+    var key = gbDropinKey_(v);
+    var p = people[key];
+    if (!p) {
+      p = people[key] = { nombre: String(v.Nombre || '').trim(), telefono: gbNormPhone_(v.Telefono), visitas: 0, visitasMes: 0, ultima: '' };
+    }
+    p.visitas++;
+    if (d && d >= period.desde && d < period.hasta) p.visitasMes++;
+    if (!p.ultima || dateStr >= p.ultima) {
+      p.ultima = dateStr;
+      if (v.Nombre) p.nombre = String(v.Nombre).trim();
+      if (gbNormPhone_(v.Telefono).length === 8) p.telefono = gbNormPhone_(v.Telefono);
+    }
+  });
+
+  var items = Object.keys(people).map(function (k) { return people[k]; }).filter(function (p) {
+    if (!p.nombre) return false;
+    if (p.telefono.length === 8 && memberPhones[p.telefono]) return false;
+    var norm = gbSearchText_(p.nombre).replace(/\s+/g, ' ').trim();
+    if (!p.telefono && memberNames[norm]) return false;
+    return true;
+  });
+
+  items.sort(function (a, b) {
+    return String(b.ultima).localeCompare(String(a.ultima)) || a.nombre.localeCompare(b.nombre, 'es');
+  });
+  return { ok: true, items: items };
+}
+
+/**
  * Resumen del mes: visitas, personas distintas y visitantes frecuentes (a quienes conviene ofrecer la
  * mensualidad: `frecuentes` = 4 visitas o más). Sin montos: lo ve Progreso, y Progreso no muestra dinero
  * (los entrenadores también lo ven). Lo cobrado está en Asistencia, solo para Admin.

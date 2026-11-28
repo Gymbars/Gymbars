@@ -2342,6 +2342,45 @@
     grid-row: 2;
   }
 
+  .cp-gb-cols--attendance {
+    row-gap: 10px;
+    column-gap: 16px;
+  }
+  .cp-gb-cols--attendance > #gb-a-head {
+    grid-column: 1;
+    grid-row: 1;
+    margin-bottom: 0;
+  }
+  .cp-gb-cols--attendance > #gb-a-list {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .cp-gb-cols--attendance > #gb-a-manual-panel {
+    grid-column: 2;
+    grid-row: 2;
+    margin-bottom: 0;
+  }
+  .cp-gb-cols--attendance > #gb-a-v-head {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 12px;
+    margin-bottom: 0;
+  }
+  .cp-gb-cols--attendance > #gb-a-visitors {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .cp-gb-cols--attendance > #gb-a-v-panel {
+    grid-column: 2;
+    grid-row: 4;
+    margin-bottom: 0;
+  }
+  .cp-gb-v-divider {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--cp-line);
+  }
+
   /* Secciones dentro de una ficha o pestaña */
   .cp-gb-section { margin-top: 22px; }
   .cp-gb-section:first-child { margin-top: 0; }
@@ -2498,6 +2537,21 @@
       grid-row: auto;
     }
     .cp-gb-cols--aligned > .cp-gb-section-head { margin-bottom: -6px; }
+    .cp-gb-cols--attendance { gap: 16px; }
+    .cp-gb-cols--attendance > #gb-a-head,
+    .cp-gb-cols--attendance > #gb-a-list,
+    .cp-gb-cols--attendance > #gb-a-manual-panel,
+    .cp-gb-cols--attendance > #gb-a-v-head,
+    .cp-gb-cols--attendance > #gb-a-visitors,
+    .cp-gb-cols--attendance > #gb-a-v-panel {
+      grid-column: 1;
+      grid-row: auto;
+    }
+    .cp-gb-cols--attendance > #gb-a-head,
+    .cp-gb-cols--attendance > #gb-a-v-head {
+      margin-top: 0;
+      margin-bottom: -6px;
+    }
   }
 
   .cp-gb-count {

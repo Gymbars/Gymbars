@@ -600,6 +600,23 @@ test('asistencia manual, lista de hoy e historial; el entrenador puede usarlos',
   assert.throws(() => h.coach('attendance.setStart', '2026-01-01'), /PERM:/);
   assert.equal(h.plain(h.admin('attendance.setStart', '2026-01-01')).desde, '2026-01-01');
   assert.throws(() => h.admin('attendance.setStart', 'mañana'), /no válida/);
+
+  // Visitantes por día: directorio sin duplicados, sin montos y excluyendo a quienes ya se hicieron miembros
+  h.coach('dropins.register', { nombre: 'Carlos Día', telefono: '55112233' });
+  h.coach('dropins.register', { nombre: 'Carlos Día Pérez', telefono: '55112233' });
+  h.coach('dropins.register', { nombre: 'Elena Paso', telefono: '' });
+  const people = h.plain(h.coach('dropins.people'));
+  assert.equal(people.items.length, 2);
+  const carlos = people.items.find(p => p.telefono === '55112233');
+  assert.equal(carlos.visitas, 2);
+  assert.equal(carlos.visitasMes, 2);
+  assert.ok(!/monto/i.test(JSON.stringify(people)), 'sin montos en el directorio');
+
+  // Al inscribirlo como miembro sale del buscador de visitantes no miembros
+  h.addMember({ Nombres: 'Carlos', Apellidos: 'Día Pérez', Telefono: '55112233' });
+  const afterConvert = h.plain(h.coach('dropins.people'));
+  assert.equal(afterConvert.items.length, 1);
+  assert.equal(afterConvert.items[0].nombre, 'Elena Paso');
 });
 
 

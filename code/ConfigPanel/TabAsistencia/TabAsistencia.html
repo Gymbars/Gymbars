@@ -1,20 +1,13 @@
 <div id="gb-a-stats" class="cp-gb-stats"></div>
 
-<div class="cp-gb-cols">
-  <div>
-    <div class="cp-gb-section-head">
-      <h3 id="gb-a-title">Hoy</h3>
-      <button type="button" class="cp-btn cp-btn--small" id="gb-a-refresh">Actualizar</button>
-    </div>
-    <div id="gb-a-list"></div>
-    <div class="cp-gb-section">
-      <div class="cp-gb-section-head"><h3 id="gb-a-v-title">Visitantes por día</h3></div>
-      <div id="gb-a-visitors"></div>
-    </div>
+<div class="cp-gb-cols cp-gb-cols--attendance">
+  <div class="cp-gb-section-head" id="gb-a-head">
+    <h3 id="gb-a-title">Hoy</h3>
+    <button type="button" class="cp-btn cp-btn--small" id="gb-a-refresh">Actualizar</button>
   </div>
+  <div id="gb-a-list"></div>
 
-  <div>
-  <div class="cp-panel">
+  <div class="cp-panel" id="gb-a-manual-panel">
     <div class="cp-gb-section-head"><h3>Registrar a mano</h3></div>
     <p class="cp-hint" style="margin-bottom:10px">Si alguien olvidó su QR o el tablet no está, búscalo y registra su visita.</p>
     <div class="cp-gb-searchbox" role="search">
@@ -26,20 +19,35 @@
     <div id="gb-a-results" style="margin-top:10px"></div>
   </div>
 
+  <div class="cp-gb-section-head" id="gb-a-v-head">
+    <h3 id="gb-a-v-title">Visitantes por día</h3>
+  </div>
+  <div id="gb-a-visitors"></div>
+
   <div class="cp-panel" id="gb-a-v-panel">
     <div class="cp-gb-section-head"><h3>Visitante por día</h3></div>
-    <p class="cp-hint" style="margin-bottom:10px">Para quien no es miembro y paga solo la entrada del día. No se crea como miembro ni recibe recordatorios de mensualidad.</p>
-    <form class="cp-gb-form" id="gb-a-v-form" autocomplete="off">
-      <div class="cp-gb-field is-wide" data-field="nombre"><label for="gb-a-v-nombre">Nombre</label>
-        <input id="gb-a-v-nombre" name="nombre" type="text" placeholder="Nombre y apellido" data-no-dirty><span class="cp-gb-err" data-err="nombre"></span></div>
-      <div class="cp-gb-field" data-field="telefono"><label for="gb-a-v-tel">Teléfono (opcional)</label>
-        <input id="gb-a-v-tel" name="telefono" type="tel" inputmode="numeric" placeholder="8 dígitos" data-no-dirty><span class="cp-gb-err" data-err="telefono"></span></div>
-      <div class="cp-gb-field" data-field="monto"><label for="gb-a-v-monto">Monto (Q)</label>
-        <input id="gb-a-v-monto" name="monto" type="number" min="0" step="1" data-no-dirty><span class="cp-gb-err" data-err="monto"></span></div>
-    </form>
-    <button type="button" class="cp-btn cp-btn--primary" id="gb-a-v-save" style="margin-top:10px">Registrar visitante</button>
-    <p class="cp-hint" style="margin-top:8px">Con teléfono, el sistema reconoce sus visitas del mes y te avisa cuando le conviene la mensualidad.</p>
-  </div>
+    <p class="cp-hint" style="margin-bottom:10px">Busca a un visitante anterior para registrar otra entrada o inscribirlo como miembro, o registra uno nuevo.</p>
+    <div class="cp-gb-searchbox" role="search">
+      <svg class="cp-gb-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+      <input type="search" id="gb-a-vq" placeholder="Buscar visitante por nombre o teléfono" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="Buscar visitante por día" data-no-dirty>
+      <button type="button" class="cp-gb-search-clear" id="gb-a-vq-clear" aria-label="Borrar búsqueda" hidden>&times;</button>
+      <button type="button" class="cp-gb-search-btn" id="gb-a-vq-btn">Buscar</button>
+    </div>
+    <div id="gb-a-v-results" style="margin-top:10px"></div>
+
+    <div class="cp-gb-v-divider">
+      <div class="cp-gb-sub" style="font-weight:600;color:var(--cp-muted);margin-bottom:8px">Nuevo visitante</div>
+      <form class="cp-gb-form" id="gb-a-v-form" autocomplete="off">
+        <div class="cp-gb-field is-wide" data-field="nombre"><label for="gb-a-v-nombre">Nombre</label>
+          <input id="gb-a-v-nombre" name="nombre" type="text" placeholder="Nombre y apellido" data-no-dirty><span class="cp-gb-err" data-err="nombre"></span></div>
+        <div class="cp-gb-field" data-field="telefono"><label for="gb-a-v-tel">Teléfono (opcional)</label>
+          <input id="gb-a-v-tel" name="telefono" type="tel" inputmode="numeric" placeholder="8 dígitos" data-no-dirty><span class="cp-gb-err" data-err="telefono"></span></div>
+        <div class="cp-gb-field" data-field="monto"><label for="gb-a-v-monto">Monto (Q)</label>
+          <input id="gb-a-v-monto" name="monto" type="number" min="0" step="1" data-no-dirty><span class="cp-gb-err" data-err="monto"></span></div>
+      </form>
+      <button type="button" class="cp-btn cp-btn--primary" id="gb-a-v-save" style="margin-top:10px">Registrar visitante</button>
+      <p class="cp-hint" style="margin-top:8px">Con teléfono, el sistema reconoce sus visitas del mes y te avisa cuando le conviene la mensualidad.</p>
+    </div>
   </div>
 </div>
 
@@ -48,7 +56,30 @@
   // ===  Asistencia: visitas de hoy y registro manual  =========
   // ============================================================
 
-  var GBA = { timer: null, seq: 0 };
+  var GBA = { timer: null, seq: 0, todayVisitors: [], visitors: { items: null, at: 0, waiting: null } };
+
+  function gbInvalidateVisitors() { GBA.visitors.at = 0; }
+
+  function gbGetVisitors(cb, opts) {
+    opts = opts || {};
+    var cache = GBA.visitors;
+    var age = Date.now() - cache.at;
+    if (cache.items && !opts.force) {
+      cb(cache.items);
+      if (age < 30000) return;
+    }
+    if (cache.waiting) { cache.waiting.push(cb); return; }
+    cache.waiting = [cb];
+    gbCall('dropins.people', [], function (r) {
+      cache.items = (r.items || []).map(function (p) {
+        p._h = gbNorm([p.nombre, p.telefono].join(' '));
+        return p;
+      });
+      cache.at = Date.now();
+      var waiting = cache.waiting; cache.waiting = null;
+      waiting.forEach(function (f) { f(cache.items); });
+    }, { fail: function (msg) { cache.waiting = null; cpToast(msg, 'error'); } });
+  }
 
   function gbShowAttendance() {
     gbRefreshMessageBadge();
@@ -131,22 +162,132 @@
 
   // ---------- Visitantes por día (no miembros) ----------
 
+  function gbIsAlreadyMember_(name, tel) {
+    var members = GB.members && GB.members.items;
+    if (!members) return false;
+    var cleanTel = String(tel || '').replace(/\D/g, '');
+    var normName = gbNorm(name).replace(/\s+/g, ' ').trim();
+    return members.some(function (m) {
+      if (cleanTel.length === 8 && String(m.telefono || '').replace(/\D/g, '') === cleanTel) return true;
+      return !cleanTel && gbNorm(m.nombre).replace(/\s+/g, ' ').trim() === normName;
+    });
+  }
+
   function gbRenderVisitors(v, price) {
     var box = document.getElementById('gb-a-visitors');
     var amount = document.getElementById('gb-a-v-monto');
+    GBA.todayVisitors = v.items || [];
     // El monto lo fija Ajustes (precio_visita); solo un Admin puede cambiarlo en una visita.
     if (!amount.value || !gbIsAdmin()) amount.value = price;
     amount.disabled = !gbIsAdmin();
-    if (!v.items.length) { box.innerHTML = '<p class="cp-hint">Nadie ha pagado el día hoy.</p>'; return; }
+    if (!v.items.length) {
+      box.innerHTML = '<div class="cp-empty"><strong>Nadie ha pagado el día hoy</strong><p>Busca a un visitante anterior o registra uno nuevo a la derecha.</p></div>';
+      return;
+    }
     box.innerHTML = '<div class="cp-gb-list">' + v.items.map(function (x) {
+      var already = gbIsAlreadyMember_(x.nombre, x.telefono);
       return '<div class="cp-gb-row cp-gb-row--static" style="grid-template-columns:70px minmax(0,2fr) auto auto">' +
         '<div class="cp-gb-name" style="font-variant-numeric:tabular-nums">' + cpEsc(x.hora) + '</div>' +
         '<div><div class="cp-gb-name">' + cpEsc(x.nombre) + '</div><div class="cp-gb-sub">' + (x.telefono ? cpEsc(x.telefono) : 'Sin teléfono') + '</div></div>' +
         '<div><span class="cp-gb-chip">Visitante' + (x.monto != null ? ' · ' + gbMoney(x.monto) : '') + '</span></div>' +
-        '<div>' + (gbIsAdmin() ? '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rm-visitor="' + cpEsc(x.visitaId) + '">Quitar</button>' : '') + '</div>' +
+        '<div class="cp-gb-cell-end">' +
+          (already
+            ? '<span class="cp-gb-chip is-ok">Miembro</span>'
+            : '<button type="button" class="cp-btn cp-btn--small" data-v-member="1" data-name="' + cpEsc(x.nombre) + '" data-tel="' + cpEsc(x.telefono || '') + '">Hacer miembro</button>') +
+          (gbIsAdmin() ? '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rm-visitor="' + cpEsc(x.visitaId) + '">Quitar</button>' : '') +
+        '</div>' +
       '</div>';
     }).join('') + '</div>';
   }
+
+  function gbVisitorSearch(text) {
+    var q = text.trim();
+    var box = document.getElementById('gb-a-v-results');
+    if (!q) { box.innerHTML = ''; return; }
+    gbGetVisitors(function (items) {
+      if (document.getElementById('gb-a-vq').value.trim() !== q) return;
+      var words = gbNorm(q).split(/\s+/).filter(Boolean);
+      var found = items.filter(function (p) {
+        for (var i = 0; i < words.length; i++) if (p._h.indexOf(words[i]) === -1) return false;
+        return true;
+      });
+      if (!found.length) { box.innerHTML = '<p class="cp-hint">No hay visitantes anteriores con esa búsqueda.</p>'; return; }
+      box.innerHTML = '<div class="cp-gb-list">' + found.slice(0, 6).map(function (p) {
+        var tel = p.telefono ? p.telefono.replace(/^(\d{4})(\d{4})$/, '$1-$2') : 'Sin teléfono';
+        var stats = p.visitasMes ? gbPlural(p.visitasMes, 'visita', 'visitas') + ' este mes' : gbPlural(p.visitas, 'visita', 'visitas') + ' en total';
+        return '<div class="cp-gb-row cp-gb-row--static" style="grid-template-columns:minmax(0,1fr) auto">' +
+          '<div><div class="cp-gb-name">' + cpEsc(p.nombre) + '</div><div class="cp-gb-sub">' + cpEsc(tel + ' · ' + stats) + '</div></div>' +
+          '<div class="cp-gb-cell-end">' +
+            '<button type="button" class="cp-btn cp-btn--small" data-v-member="1" data-name="' + cpEsc(p.nombre) + '" data-tel="' + cpEsc(p.telefono || '') + '">Hacer miembro</button>' +
+            '<button type="button" class="cp-btn cp-btn--primary cp-btn--small" data-v-again="1" data-name="' + cpEsc(p.nombre) + '" data-tel="' + cpEsc(p.telefono || '') + '">Registrar</button>' +
+          '</div></div>';
+      }).join('') + '</div>' + (found.length > 6 ? '<p class="cp-hint" style="margin-top:6px">Hay ' + found.length + ' coincidencias: escribe más para afinar.</p>' : '');
+    });
+  }
+
+  gbBindSearchBox('gb-a-vq', gbVisitorSearch, function (text) {
+    gbVisitorSearch(text);
+    var btn = document.querySelector('#gb-a-v-results [data-v-again]');
+    if (btn) btn.focus();
+  }, gbVisitorSearch);
+
+  function gbAfterDropinRegistered_(r) {
+    gbInvalidateVisitors();
+    cpToast('Visita de ' + r.visita.nombre + ' registrada' + (r.visitasMes > 1 ? ' (' + r.visitasMes + ' visitas este mes)' : '') + '.', 'ok');
+    if (r.visitasMes >= 4) {
+      gbConfirm(r.visita.nombre + ' ya vino ' + r.visitasMes + ' veces este mes. Ofrécele la mensualidad: probablemente le sale más barata.',
+        { title: 'Visitante frecuente', okLabel: 'Entendido', hideCancel: true }, function () {});
+    }
+    gbLoadAttendance(true);
+  }
+
+  function gbRegisterVisitorAgain(name, tel, force) {
+    var todayHit = !force && (GBA.todayVisitors || []).filter(function (x) {
+      return tel ? x.telefono === tel : gbNorm(x.nombre) === gbNorm(name);
+    })[0];
+    if (todayHit) {
+      gbConfirm(name + ' ya tiene una entrada por día registrada hoy a las ' + todayHit.hora + '. ¿Registrar otra?',
+        { title: 'Entrada repetida', okLabel: 'Registrar otra' },
+        function () { gbRegisterVisitorAgain(name, tel, true); });
+      return;
+    }
+    var amount = document.getElementById('gb-a-v-monto').value;
+    gbCall('dropins.register', [{ nombre: name, telefono: tel, monto: amount }], function (r) {
+      if (!r.ok) { cpToast(r.message || 'No se pudo registrar la visita.', 'warn'); return; }
+      var vq = document.getElementById('gb-a-vq'); vq.value = '';
+      document.getElementById('gb-a-vq-clear').hidden = true;
+      document.getElementById('gb-a-v-results').innerHTML = '';
+      gbAfterDropinRegistered_(r);
+    });
+  }
+
+  function gbSplitVisitorName_(fullName) {
+    var parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length <= 1) return { nombres: parts[0] || '', apellidos: '' };
+    if (parts.length <= 3) return { nombres: parts[0], apellidos: parts.slice(1).join(' ') };
+    return { nombres: parts.slice(0, 2).join(' '), apellidos: parts.slice(2).join(' ') };
+  }
+
+  function gbConvertVisitorToMember(name, tel) {
+    var split = gbSplitVisitorName_(name);
+    gbMemberForm({ nombres: split.nombres, apellidos: split.apellidos, telefono: tel || '' }, {
+      title: 'Inscribir visitante como miembro',
+      onSaved: function () {
+        gbInvalidateVisitors();
+        var vq = document.getElementById('gb-a-vq');
+        if (vq) { vq.value = ''; document.getElementById('gb-a-vq-clear').hidden = true; }
+        document.getElementById('gb-a-v-results').innerHTML = '';
+        gbGetMembers(function () { gbLoadAttendance(true); }, { force: true });
+      }
+    });
+  }
+
+  document.getElementById('gb-a-v-results').addEventListener('click', function (e) {
+    var again = e.target.closest('[data-v-again]');
+    if (again) { gbRegisterVisitorAgain(again.getAttribute('data-name'), again.getAttribute('data-tel'), false); return; }
+    var conv = e.target.closest('[data-v-member]');
+    if (conv) gbConvertVisitorToMember(conv.getAttribute('data-name'), conv.getAttribute('data-tel'));
+  });
 
   document.getElementById('gb-a-v-save').addEventListener('click', function () {
     var form = document.getElementById('gb-a-v-form');
@@ -156,20 +297,21 @@
       gbSetErrors(form, {});
       document.getElementById('gb-a-v-nombre').value = '';
       document.getElementById('gb-a-v-tel').value = '';
-      cpToast('Visita de ' + r.visita.nombre + ' registrada' + (r.visitasMes > 1 ? ' (' + r.visitasMes + ' visitas este mes)' : '') + '.', 'ok');
-      if (r.visitasMes >= 4) {
-        gbConfirm(r.visita.nombre + ' ya vino ' + r.visitasMes + ' veces este mes. Ofrécele la mensualidad: probablemente le sale más barata.',
-          { title: 'Visitante frecuente', okLabel: 'Entendido', hideCancel: true }, function () {});
-      }
-      gbLoadAttendance(true);
+      gbAfterDropinRegistered_(r);
     });
   });
   document.getElementById('gb-a-v-form').addEventListener('submit', function (e) { e.preventDefault(); document.getElementById('gb-a-v-save').click(); });
   document.getElementById('gb-a-visitors').addEventListener('click', function (e) {
+    var conv = e.target.closest('[data-v-member]');
+    if (conv) { gbConvertVisitorToMember(conv.getAttribute('data-name'), conv.getAttribute('data-tel')); return; }
     var btn = e.target.closest('[data-rm-visitor]');
     if (!btn) return;
     gbConfirm('¿Quitar esta visita? Úsalo solo si se registró por error.', { title: 'Quitar visita', okLabel: 'Quitar', danger: true }, function () {
-      gbCall('dropins.remove', [btn.getAttribute('data-rm-visitor')], function () { cpToast('Visita quitada.', 'ok'); gbLoadAttendance(true); });
+      gbCall('dropins.remove', [btn.getAttribute('data-rm-visitor')], function () {
+        gbInvalidateVisitors();
+        cpToast('Visita quitada.', 'ok');
+        gbLoadAttendance(true);
+      });
     });
   });
 

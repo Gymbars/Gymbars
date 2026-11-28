@@ -262,13 +262,45 @@ try {
     await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
 
     // --- Asistencia
+    await adminApi('dropins.register', { nombre: 'Mario Gómez Ruiz', telefono: '55998877' });
     await b.click('[data-tab="asistencia"]');
     await b.waitFor('#gb-a-list .cp-gb-row');
+    const attAlign = JSON.parse(await b.evaluate(`(function(){
+      var mList = document.getElementById('gb-a-list').getBoundingClientRect();
+      var mPanel = document.getElementById('gb-a-manual-panel').getBoundingClientRect();
+      var vList = document.getElementById('gb-a-visitors').getBoundingClientRect();
+      var vPanel = document.getElementById('gb-a-v-panel').getBoundingClientRect();
+      return JSON.stringify({ diffTop: Math.abs(mList.top - mPanel.top), diffVisitors: Math.abs(vList.top - vPanel.top) });
+    })()`));
+    assert.ok(attAlign.diffTop <= 1, 'Registrar a mano alineado con Miembros hoy: diff=' + attAlign.diffTop);
+    assert.ok(attAlign.diffVisitors <= 1, 'Visitante por día alineado con Visitantes por día: diff=' + attAlign.diffVisitors);
     assert.equal(await b.count('#gb-a-q-btn'), 1, 'botón Buscar en Asistencia');
+    assert.equal(await b.count('#gb-a-vq-btn'), 1, 'botón Buscar en Visitante por día');
     await b.type('#gb-a-q', 'a');
     await b.waitFor('#gb-a-results [data-visit]');
-    log('Asistencia: ' + (await b.count('#gb-a-list .cp-gb-row')) + ' visitas hoy; búsqueda manual desde el primer carácter');
+    // Buscar visitante anterior desde el primer carácter, registrar otra entrada e inscribirlo como miembro
+    await b.type('#gb-a-vq', 'm');
+    await b.waitFor('#gb-a-v-results [data-v-again]');
+    await b.click('#gb-a-v-results [data-v-again]');
+    await b.waitFor('.cp-gb-modal-foot .cp-btn--primary');                 // confirma entrada repetida hoy
+    await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
+    await sleep(300);
+    await b.type('#gb-a-vq', 'mario');
+    await b.waitFor('#gb-a-v-results [data-v-member]');
     await b.shot(join(OUT, '12-asistencia.png'));
+    await b.click('#gb-a-v-results [data-v-member]');
+    await b.waitFor('.cp-gb-modal [name="nombres"]');
+    assert.equal(await b.evaluate(`document.querySelector('.cp-gb-modal [name="nombres"]').value`), 'Mario');
+    assert.equal(await b.evaluate(`document.querySelector('.cp-gb-modal [name="apellidos"]').value`), 'Gómez Ruiz');
+    assert.equal(await b.evaluate(`document.querySelector('.cp-gb-modal [name="telefono"]').value`), '55998877');
+    await b.type('.cp-gb-modal [name="dpi"]', '2999888877776');
+    await b.type('.cp-gb-modal [name="fechaNacimiento"]', '1995-04-12');
+    await b.type('.cp-gb-modal [name="genero"]', 'Masculino');
+    await b.type('.cp-gb-modal [name="mensualidad"]', '150');
+    await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
+    await b.waitFor('.cp-gb-modal [data-act="pay"]');
+    await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
+    log('Asistencia: alineación superior, buscador de visitantes, repetir entrada y convertir en miembro');
 
     // --- Retos (buscador de miembro en puntaje)
     await b.click('[data-tab="retos"]');
@@ -385,11 +417,12 @@ try {
       log('Enter abre el primer resultado');
       await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
 
-      // --- Asistencia: mismo buscador (icono, borrar, búsqueda local)
+      // --- Asistencia: mismo buscador (icono, borrar, búsqueda local) en miembros y visitantes
       await b.click('[data-tab="asistencia"]');
       await b.waitFor('#gb-a-q');
       assert.equal(await b.count('#gb-a-q ~ .cp-gb-search-clear'), 1);
-      assert.equal(await b.count('#pane-asistencia .cp-gb-search-icon'), 1);
+      assert.equal(await b.count('#gb-a-vq ~ .cp-gb-search-clear'), 1);
+      assert.equal(await b.count('#pane-asistencia .cp-gb-search-icon'), 2);
       await b.type('#gb-a-q', 'maria');
       await b.waitFor('#gb-a-results [data-visit]');
       log('Asistencia: el mismo buscador, también instantáneo');
