@@ -152,10 +152,10 @@
       if (clearBtn) clearBtn.hidden = false;
       modal.body.querySelector('[name="valor"]').focus();
     }
-    function search(immediate) {
+    function search() {
       var text = q.value.trim();
       chosen = null;
-      if (text.length < (immediate ? 1 : 2)) { found.innerHTML = ''; return; }
+      if (!text) { found.innerHTML = ''; return; }
       gbGetMembers(function (cache) {
         if (q.value.trim() !== text) return;
         var res = gbFilterMembers(cache.items, text, { estado: 'Activo' }).slice(0, 5);
@@ -165,13 +165,13 @@
       });
     }
     gbBindSearchBox('gb-rt-q',
-      function () { search(false); },
+      search,
       function () {
-        search(true);
+        search();
         var first = found.querySelector('[data-pick]');
         if (first) pickButton(first);
       },
-      function () { search(true); });
+      search);
     found.addEventListener('click', function (e) {
       var b = e.target.closest('[data-pick]');
       if (b) pickButton(b);

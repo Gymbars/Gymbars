@@ -54,26 +54,28 @@
           '<div class="cp-gb-cell-end"><span class="cp-btn cp-btn--small">Abrir</span></div>' +
         '</button>';
       }).join('') + '</div>' +
-      (o.totalAtencion > o.atencion.length ? '<p class="cp-hint">Mostrando ' + o.atencion.length + ' de ' + o.totalAtencion + '.</p>' : '');
+      (o.totalAtencion > o.atencion.length ? '<p class="cp-hint" style="margin-top:8px">Mostrando ' + o.atencion.length + ' de ' + o.totalAtencion + '.</p>' : '');
     }
 
+    var hasVisitors = o.semanas.some(function (w) { return (w.visitantes || 0) > 0; });
     var maxVisits = Math.max.apply(null, o.semanas.map(function (w) {
       return Math.max(w.visitas || 0, w.visitantes || 0);
     }).concat([1]));
     var weeks = '<div class="cp-gb-weeks">' + o.semanas.map(function (w) {
       var v = w.visitantes || 0, vp = w.visitantesPersonas || 0;
       var mh = w.visitas > 0 ? Math.max(Math.round((w.visitas / maxVisits) * 100), 5) : 2;
-      var vh = v > 0 ? Math.max(Math.round((v / maxVisits) * 100), 5) : 2;
+      var vh = Math.max(Math.round((v / maxVisits) * 100), 5);
       var d = gbDate(w.desde);
       var memberTip = 'Semana del ' + d + ' · Miembros: ' + gbPlural(w.visitas, 'visita', 'visitas') + ', ' + gbPlural(w.personas, 'persona', 'personas');
-      var visitorTip = 'Semana del ' + d + ' · Visitantes por día: ' + gbPlural(v, 'visita', 'visitas') +
-        (v ? ', ' + gbPlural(vp, 'persona', 'personas') : '');
+      var visitorTip = 'Semana del ' + d + ' · Visitantes por día: ' + gbPlural(v, 'visita', 'visitas') + ', ' + gbPlural(vp, 'persona', 'personas');
       return '<div class="cp-gb-week">' +
         '<div class="cp-gb-week-bars">' +
           '<div class="cp-gb-week-col" tabindex="0" role="img" aria-label="' + cpEsc(memberTip) + '" data-tip="' + cpEsc(memberTip) + '">' +
             '<b>' + w.visitas + '</b><i style="height:' + mh + '%"></i></div>' +
-          '<div class="cp-gb-week-col is-visitors" tabindex="0" role="img" aria-label="' + cpEsc(visitorTip) + '" data-tip="' + cpEsc(visitorTip) + '">' +
-            '<em>' + v + '</em><i style="height:' + vh + '%"></i></div>' +
+          (v > 0
+            ? '<div class="cp-gb-week-col is-visitors" tabindex="0" role="img" aria-label="' + cpEsc(visitorTip) + '" data-tip="' + cpEsc(visitorTip) + '">' +
+                '<em>' + v + '</em><i style="height:' + vh + '%"></i></div>'
+            : '') +
         '</div>' +
         '<span>' + cpEsc(d.slice(0, 5)) + '</span></div>';
     }).join('') + '</div>';
@@ -97,12 +99,13 @@
     }
 
     root.innerHTML = stats + banner + stale + gbRankingSection(o.ranking) +
-      '<div class="cp-gb-cols">' +
-        '<div class="cp-panel cp-gb-list-panel" id="gb-p-attention"><div class="cp-gb-section-head"><h3>Necesitan atención (' + o.totalAtencion + ')</h3></div>' + attention + '</div>' +
+      '<div class="cp-gb-cols cp-gb-cols--aligned">' +
+        '<div class="cp-gb-section-head"><h3>Necesitan atención (' + o.totalAtencion + ')</h3></div>' +
+        '<div id="gb-p-attention">' + attention + '</div>' +
         '<div>' +
           '<div class="cp-panel" id="gb-p-weeks"><div class="cp-gb-section-head"><h3>Visitas por semana</h3>' +
-            '<span class="cp-gb-weeks-legend"><span><i class="is-members"></i>Miembros</span><span><i class="is-visitors"></i>Visitantes</span></span></div>' +
-            weeks +
+            (hasVisitors ? '<span class="cp-gb-weeks-legend"><span><i class="is-members"></i>Miembros</span><span><i class="is-visitors"></i>Visitantes</span></span>' : '') +
+            '</div>' + weeks +
             (o.controlAsistencia ? '' : '<p class="cp-hint">Sin datos todavía.</p>') + '</div>' +
           '<div class="cp-panel"><div class="cp-gb-section-head"><h3>Estado de las mensualidades</h3></div>' + portfolio + '</div>' +
         '</div>' +

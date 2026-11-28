@@ -102,10 +102,10 @@
   // ---------- Registro manual ----------
 
   // Búsqueda instantánea con la lista de miembros en memoria (la misma que usa la pestaña Miembros).
-  function gbAttendanceSearch(text, immediate) {
+  function gbAttendanceSearch(text) {
     var q = text.trim();
     var box = document.getElementById('gb-a-results');
-    if (q.length < (immediate ? 1 : 2)) { box.innerHTML = ''; return; }
+    if (!q) { box.innerHTML = ''; return; }
     gbGetMembers(function (cache) {
       if (document.getElementById('gb-a-q').value.trim() !== q) return;      // ya escribió otra cosa
       var found = gbFilterMembers(cache.items, q, { estado: 'Activo' });
@@ -118,12 +118,10 @@
     });
   }
   gbBindSearchBox('gb-a-q', gbAttendanceSearch, function (text) {
-    gbAttendanceSearch(text, true);
+    gbAttendanceSearch(text);
     var btn = document.querySelector('#gb-a-results [data-visit]');       // Enter lleva al primer «Registrar»
     if (btn) btn.focus();
-  }, function (text) {
-    gbAttendanceSearch(text, true);
-  });
+  }, gbAttendanceSearch);
 
   document.getElementById('gb-a-results').addEventListener('click', function (e) {
     var btn = e.target.closest('[data-visit]');

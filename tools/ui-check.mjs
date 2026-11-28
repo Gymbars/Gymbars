@@ -57,8 +57,10 @@ try {
     const podiumTitles = await b.evaluate(`Array.prototype.map.call(document.querySelectorAll('#gb-progress .cp-gb-podium h3'), function(h){ return h.textContent; }).join(' | ')`);
     assert.ok(!/Visitantes por día/i.test(podiumTitles), 'sin tarjeta mensual de visitantes en Ranking');
     const weekCheck = JSON.parse(await b.evaluate(`(function(){
-      var a = document.getElementById('gb-p-attention').getBoundingClientRect();
+      var head = document.querySelector('#gb-progress .cp-gb-cols--aligned > .cp-gb-section-head').getBoundingClientRect();
+      var a = document.querySelector('#gb-p-attention > :first-child').getBoundingClientRect();
       var w = document.getElementById('gb-p-weeks').getBoundingClientRect();
+      var zeroWeekVisitorBars = document.querySelectorAll('#gb-p-weeks .cp-gb-week:first-child .cp-gb-week-col.is-visitors').length;
       var mBar = document.querySelector('#gb-p-weeks .cp-gb-week:last-child .cp-gb-week-col:not(.is-visitors) i').getBoundingClientRect();
       var vCol = document.querySelector('#gb-p-weeks .cp-gb-week:last-child .cp-gb-week-col.is-visitors');
       var vBar = vCol.querySelector('i').getBoundingClientRect();
@@ -66,7 +68,9 @@ try {
       vCol.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
       var tip = document.getElementById('gb-week-tip');
       return JSON.stringify({
+        headAboveCard: head.bottom <= a.top + 1,
         diff: Math.abs(a.top - w.top),
+        zeroWeekVisitorBars: zeroWeekVisitorBars,
         thinner: vBar.width < mBar.width,
         labelWeight: getComputedStyle(vLabel).fontWeight,
         labelText: vLabel.textContent,
@@ -75,7 +79,9 @@ try {
         tipWeight: tip ? getComputedStyle(tip).fontWeight : ''
       });
     })()`));
+    assert.equal(weekCheck.headAboveCard, true, 'Necesitan atención queda fuera y encima de la tarjeta blanca');
     assert.ok(weekCheck.diff <= 1, 'Necesitan atención y Visitas por semana alineados arriba: diff=' + weekCheck.diff);
+    assert.equal(weekCheck.zeroWeekVisitorBars, 0, 'sin barra de visitantes cuando hay 0 visitas');
     assert.equal(weekCheck.thinner, true, 'la barra de visitantes es más delgada');
     assert.equal(weekCheck.labelWeight, '400', 'etiqueta de visitantes sin negritas');
     assert.equal(weekCheck.labelText, '1', 'cuenta el visitante registrado hoy');
@@ -259,10 +265,9 @@ try {
     await b.click('[data-tab="asistencia"]');
     await b.waitFor('#gb-a-list .cp-gb-row');
     assert.equal(await b.count('#gb-a-q-btn'), 1, 'botón Buscar en Asistencia');
-    await b.type('#gb-a-q', 'an');
-    await b.click('#gb-a-q-btn');
+    await b.type('#gb-a-q', 'a');
     await b.waitFor('#gb-a-results [data-visit]');
-    log('Asistencia: ' + (await b.count('#gb-a-list .cp-gb-row')) + ' visitas hoy; búsqueda manual funciona');
+    log('Asistencia: ' + (await b.count('#gb-a-list .cp-gb-row')) + ' visitas hoy; búsqueda manual desde el primer carácter');
     await b.shot(join(OUT, '12-asistencia.png'));
 
     // --- Retos (buscador de miembro en puntaje)
@@ -275,8 +280,7 @@ try {
     await b.waitFor('[data-rt-score]');
     await b.click('[data-rt-score]');
     await b.waitFor('#gb-rt-q-btn');
-    await b.type('#gb-rt-q', 'maria');
-    await b.click('#gb-rt-q-btn');
+    await b.type('#gb-rt-q', 'm');
     await b.waitFor('#gb-rt-found [data-pick]');
     await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
 
