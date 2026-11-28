@@ -17,10 +17,11 @@
   <div class="cp-panel">
     <div class="cp-gb-section-head"><h3>Registrar a mano</h3></div>
     <p class="cp-hint" style="margin-bottom:10px">Si alguien olvidó su QR o el tablet no está, búscalo y registra su visita.</p>
-    <div class="cp-gb-searchbox">
+    <div class="cp-gb-searchbox" role="search">
       <svg class="cp-gb-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
-      <input type="search" id="gb-a-q" placeholder="Nombre, ID o teléfono" autocomplete="off" aria-label="Buscar miembro" data-no-dirty>
+      <input type="search" id="gb-a-q" placeholder="Nombre, ID o teléfono" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="Buscar miembro" data-no-dirty>
       <button type="button" class="cp-gb-search-clear" id="gb-a-q-clear" aria-label="Borrar búsqueda" hidden>&times;</button>
+      <button type="button" class="cp-gb-search-btn" id="gb-a-q-btn">Buscar</button>
     </div>
     <div id="gb-a-results" style="margin-top:10px"></div>
   </div>
@@ -37,7 +38,7 @@
         <input id="gb-a-v-monto" name="monto" type="number" min="0" step="1" data-no-dirty><span class="cp-gb-err" data-err="monto"></span></div>
     </form>
     <button type="button" class="cp-btn cp-btn--primary" id="gb-a-v-save" style="margin-top:10px">Registrar visitante</button>
-    <p class="cp-hint" style="margin-top:8px">Con teléfono, el sistema reconoce sus visitas y en Progreso te avisa cuando le conviene la mensualidad.</p>
+    <p class="cp-hint" style="margin-top:8px">Con teléfono, el sistema reconoce sus visitas del mes y te avisa cuando le conviene la mensualidad.</p>
   </div>
   </div>
 </div>
@@ -101,10 +102,10 @@
   // ---------- Registro manual ----------
 
   // Búsqueda instantánea con la lista de miembros en memoria (la misma que usa la pestaña Miembros).
-  function gbAttendanceSearch(text) {
+  function gbAttendanceSearch(text, immediate) {
     var q = text.trim();
     var box = document.getElementById('gb-a-results');
-    if (q.length < 2) { box.innerHTML = ''; return; }
+    if (q.length < (immediate ? 1 : 2)) { box.innerHTML = ''; return; }
     gbGetMembers(function (cache) {
       if (document.getElementById('gb-a-q').value.trim() !== q) return;      // ya escribió otra cosa
       var found = gbFilterMembers(cache.items, q, { estado: 'Activo' });
@@ -116,9 +117,12 @@
       }).join('') + '</div>' + (found.length > 6 ? '<p class="cp-hint" style="margin-top:6px">Hay ' + found.length + ' coincidencias: escribe más para afinar.</p>' : '');
     });
   }
-  gbBindSearchBox('gb-a-q', gbAttendanceSearch, function () {
+  gbBindSearchBox('gb-a-q', gbAttendanceSearch, function (text) {
+    gbAttendanceSearch(text, true);
     var btn = document.querySelector('#gb-a-results [data-visit]');       // Enter lleva al primer «Registrar»
     if (btn) btn.focus();
+  }, function (text) {
+    gbAttendanceSearch(text, true);
   });
 
   document.getElementById('gb-a-results').addEventListener('click', function (e) {

@@ -109,7 +109,12 @@
       title: 'Puntaje · ' + c.nombre,
       body: '<div class="cp-gb-form">' +
         '<div class="cp-gb-field is-wide" data-field="memberId"><label for="gb-rt-q">Miembro</label>' +
-          '<input id="gb-rt-q" type="search" placeholder="Nombre, ID o teléfono" autocomplete="off" data-no-dirty>' +
+          '<div class="cp-gb-searchbox" role="search">' +
+            GB_SEARCH_ICON +
+            '<input id="gb-rt-q" type="search" placeholder="Nombre, ID o teléfono" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" data-no-dirty>' +
+            '<button type="button" class="cp-gb-search-clear" id="gb-rt-q-clear" aria-label="Borrar búsqueda" hidden>&times;</button>' +
+            '<button type="button" class="cp-gb-search-btn" id="gb-rt-q-btn">Buscar</button>' +
+          '</div>' +
           '<div id="gb-rt-found" style="margin-top:6px"></div><span class="cp-gb-err" data-err="memberId"></span></div>' +
         gbField({ name: 'valor', label: 'Resultado' + (c.unidad ? ' (' + c.unidad + ')' : ''), type: 'number', attrs: 'step="any" min="0" inputmode="decimal"' }) +
         gbField({ name: 'fecha', label: 'Fecha', type: 'date', value: gbToday() }) +
@@ -125,7 +130,10 @@
             cpToast(r.nombre + ': puesto #' + r.posicion + ' de ' + r.total + '.', 'ok');
             // Queda abierta para registrar al siguiente (en un reto suelen pasar varios seguidos).
             chosen = null;
-            q.value = ''; found.innerHTML = '';
+            q.value = '';
+            var clearBtn = modal.body.querySelector('#gb-rt-q-clear');
+            if (clearBtn) clearBtn.hidden = true;
+            found.innerHTML = '';
             h.body.querySelector('[name="valor"]').value = '';
             h.body.querySelector('[name="nota"]').value = '';
             q.focus();
@@ -136,10 +144,18 @@
       ]
     });
     var q = modal.body.querySelector('#gb-rt-q'), found = modal.body.querySelector('#gb-rt-found');
-    function search() {
+    function pickButton(b) {
+      chosen = { memberId: b.getAttribute('data-pick'), nombre: b.getAttribute('data-name') };
+      found.innerHTML = '<span class="cp-gb-chip is-info">' + cpEsc(chosen.nombre) + '</span>';
+      q.value = chosen.nombre;
+      var clearBtn = modal.body.querySelector('#gb-rt-q-clear');
+      if (clearBtn) clearBtn.hidden = false;
+      modal.body.querySelector('[name="valor"]').focus();
+    }
+    function search(immediate) {
       var text = q.value.trim();
       chosen = null;
-      if (text.length < 2) { found.innerHTML = ''; return; }
+      if (text.length < (immediate ? 1 : 2)) { found.innerHTML = ''; return; }
       gbGetMembers(function (cache) {
         if (q.value.trim() !== text) return;
         var res = gbFilterMembers(cache.items, text, { estado: 'Activo' }).slice(0, 5);
@@ -148,14 +164,17 @@
         }).join('') : '<p class="cp-hint">No hay miembros activos con esa búsqueda.</p>';
       });
     }
-    q.addEventListener('input', search);
+    gbBindSearchBox('gb-rt-q',
+      function () { search(false); },
+      function () {
+        search(true);
+        var first = found.querySelector('[data-pick]');
+        if (first) pickButton(first);
+      },
+      function () { search(true); });
     found.addEventListener('click', function (e) {
       var b = e.target.closest('[data-pick]');
-      if (!b) return;
-      chosen = { memberId: b.getAttribute('data-pick'), nombre: b.getAttribute('data-name') };
-      found.innerHTML = '<span class="cp-gb-chip is-info">' + cpEsc(chosen.nombre) + '</span>';
-      q.value = chosen.nombre;
-      modal.body.querySelector('[name="valor"]').focus();
+      if (b) pickButton(b);
     });
     setTimeout(function () { q.focus(); }, 40);
   }

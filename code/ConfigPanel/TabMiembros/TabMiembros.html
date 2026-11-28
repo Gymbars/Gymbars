@@ -1,8 +1,9 @@
 <div class="cp-toolbar">
-  <div class="cp-gb-searchbox cp-gb-search">
+  <div class="cp-gb-searchbox cp-gb-search" role="search">
     <svg class="cp-gb-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
-    <input type="search" id="gb-m-q" placeholder="Buscar por nombre, ID, DPI o teléfono" autocomplete="off" aria-label="Buscar miembro" data-no-dirty>
+    <input type="search" id="gb-m-q" placeholder="Buscar por nombre, ID, DPI o teléfono" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="Buscar miembro" data-no-dirty>
     <button type="button" class="cp-gb-search-clear" id="gb-m-q-clear" aria-label="Borrar búsqueda" hidden>&times;</button>
+    <button type="button" class="cp-gb-search-btn" id="gb-m-q-btn">Buscar</button>
   </div>
   <select id="gb-m-estado" class="cp-gb-select" data-no-dirty aria-label="Filtrar por estado">
     <option value="">Todos los estados</option>
@@ -61,7 +62,7 @@
     if (!found.length && digits.length >= 6) gbServerSearchFallback();
   }
 
-  var gbServerSearchFallback = gbDebounce(function () {
+  function gbRunServerMembersSearch_() {
     var seq = ++GBM.seq;
     var query = GBM.query;
     gbCall('members.search', [query, { estado: GBM.estado, pago: GBM.pago }], function (result) {
@@ -69,7 +70,9 @@
       GBM.currentItems = result.items;
       gbRenderMembers(result);
     });
-  }, 350);
+  }
+
+  var gbServerSearchFallback = gbDebounce(gbRunServerMembersSearch_, 350);
 
   function gbRenderMembers(result) {
     var list = document.getElementById('gb-m-list');
@@ -103,6 +106,11 @@
     function () {                                   // Enter abre el primer resultado
       var first = (GBM.currentItems || [])[0];
       if (first) gbOpenMember(first.memberId, first.nombre);
+    },
+    function (text) {                               // Botón «Buscar» filtra y busca de inmediato
+      GBM.query = text;
+      gbApplyMembersFilter();
+      if (!(GBM.currentItems || []).length && text.trim()) gbRunServerMembersSearch_();
     });
   document.getElementById('gb-m-estado').addEventListener('change', function (e) { GBM.estado = e.target.value; gbApplyMembersFilter(); });
   document.getElementById('gb-m-pago').addEventListener('change', function (e) { GBM.pago = e.target.value; gbApplyMembersFilter(); });

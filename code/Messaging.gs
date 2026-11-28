@@ -283,12 +283,13 @@ function gbMessageQueueApi_(req) {
 // ============================================================
 
 /**
- * @param {{estado?:string, tipo?:string, canal?:string, memberId?:string, limit?:number}} [filters]
+ * @param {{estado?:string, tipo?:string, canal?:string, memberId?:string, query?:string, limit?:number}} [filters]
  *   estado por defecto: Pendiente.
  */
 function gbMessagesList_(filters) {
   filters = filters || {};
   var estado = filters.estado === undefined ? 'Pendiente' : filters.estado;
+  var words = gbSearchText_(filters.query).split(/\s+/).filter(Boolean);
   var names = {};
   gbList_('members').forEach(function (m) { names[m.MemberID] = gbFullName_(m); });
 
@@ -297,8 +298,15 @@ function gbMessagesList_(filters) {
   all.forEach(function (m) { if (counts[m.Estado] !== undefined) counts[m.Estado]++; });
 
   var rows = all.filter(function (m) {
-    return (!estado || m.Estado === estado) && (!filters.tipo || m.Tipo === filters.tipo) &&
-           (!filters.canal || m.Canal === filters.canal) && (!filters.memberId || m.MemberID === filters.memberId);
+    if ((estado && m.Estado !== estado) || (filters.tipo && m.Tipo !== filters.tipo) ||
+        (filters.canal && m.Canal !== filters.canal) || (filters.memberId && m.MemberID !== filters.memberId)) {
+      return false;
+    }
+    if (words.length) {
+      var haystack = gbSearchText_([m.MensajeID, m.MemberID, names[m.MemberID] || '', m.Para, m.Asunto, m.Texto, m.Tipo].join(' '));
+      for (var i = 0; i < words.length; i++) if (haystack.indexOf(words[i]) === -1) return false;
+    }
+    return true;
   });
   rows = gbSortDesc_(rows, 'CreadoEn');
   var limit = Math.min(Number(filters.limit) || 200, 500);

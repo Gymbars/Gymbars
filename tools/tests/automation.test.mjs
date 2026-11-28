@@ -151,15 +151,24 @@ test('mensajes: reportes sin datos fallan con mensaje claro', () => {
   assert.throws(() => h.admin('messages.queue', { type: 'hackeo', memberId: m.MemberID }), /Tipo de mensaje no válido/);
 });
 
-test('bandeja: listar con filtros y contadores, marcar enviado y descartar', () => {
+test('bandeja: listar con filtros, búsqueda y contadores, marcar enviado y descartar', () => {
   const h = env();
-  const a = h.addMember(), b = h.addMember();
+  const a = h.addMember({ Nombres: 'María José', Apellidos: 'Pérez', Telefono: '47991111' });
+  const b = h.addMember({ Nombres: 'Luis', Apellidos: 'Álvarez', Telefono: '47992222' });
   h.ctx.gbQueueMessage_({ type: 'carnet', memberId: a.MemberID });
   h.ctx.gbQueueMessage_({ type: 'carnet', memberId: b.MemberID });
   const list = h.plain(h.coach('messages.list'));
   assert.equal(list.total, 2);
   assert.equal(list.counts.Pendiente, 2);
-  assert.ok(list.items[0].nombre.startsWith('Ana'));
+  assert.ok(list.items.some(i => i.nombre.startsWith('María')));
+
+  // Búsqueda por nombre (sin tildes), teléfono o ID sin perder los contadores globales
+  const byName = h.plain(h.coach('messages.list', { query: 'maria perez' }));
+  assert.equal(byName.total, 1);
+  assert.equal(byName.items[0].memberId, a.MemberID);
+  assert.equal(byName.counts.Pendiente, 2);
+  assert.equal(h.plain(h.coach('messages.list', { query: '47992222' })).items[0].memberId, b.MemberID);
+  assert.equal(h.plain(h.coach('messages.list', { query: 'inexistente' })).total, 0);
 
   const id = list.items[0].mensajeId;
   const sent = h.plain(h.coach('messages.markSent', id));
@@ -707,6 +716,9 @@ test('progreso: la inactividad solo aparece con control de asistencia y la asist
   h.ctx.gbAppend_('attendance', { MemberID: a.MemberID, FechaHora: addDays(today(), 0), Fecha: today(), Origen: 'QR' });
   h.ctx.gbAppend_('attendance', { MemberID: a.MemberID, FechaHora: addDays(today(), -9), Fecha: addDays(today(), -9), Origen: 'QR' });
   h.ctx.gbAppend_('attendance', { MemberID: b.MemberID, FechaHora: addDays(today(), -9), Fecha: addDays(today(), -9), Origen: 'QR' });
+  h.ctx.gbAppend_('dropins', { Fecha: today(), FechaHora: addDays(today(), 0), Nombre: 'Carlos Día', Telefono: '55112233', Monto: 10 });
+  h.ctx.gbAppend_('dropins', { Fecha: today(), FechaHora: addDays(today(), 0), Nombre: 'Carlos Día', Telefono: '55112233', Monto: 10 });
+  h.ctx.gbAppend_('dropins', { Fecha: addDays(today(), -9), FechaHora: addDays(today(), -9), Nombre: 'Elena Paso', Telefono: '', Monto: 10 });
 
   const o = h.plain(h.admin('progress.overview'));
   assert.equal(o.controlAsistencia, true);
@@ -715,7 +727,10 @@ test('progreso: la inactividad solo aparece con control de asistencia y la asist
   assert.equal(o.hoy.personas, 1);
   assert.equal(o.semanas.length, 8);
   assert.equal(o.semanas.reduce((s, w) => s + w.visitas, 0), 3);
+  assert.equal(o.semanas.reduce((s, w) => s + w.visitantes, 0), 3, 'visitantes por día separados por semana');
   assert.equal(o.semanas[7].visitas >= 1, true, 'la visita de hoy cae en la última semana');
+  assert.equal(o.semanas[7].visitantes, 2);
+  assert.equal(o.semanas[7].visitantesPersonas, 1, 'mismo teléfono cuenta como 1 persona');
   assert.ok(o.semanas.every((w, i, arr) => i === 0 || w.desde > arr[i - 1].desde), 'semanas en orden');
 
   // quien no ha venido desde que empezó el control (hace 25 días) sí aparece

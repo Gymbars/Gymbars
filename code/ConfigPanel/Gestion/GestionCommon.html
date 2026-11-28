@@ -100,16 +100,32 @@
   }
 
   /**
-   * Conecta un buscador (input + botón de borrar). onQuery(texto) se llama al escribir (sin esperar a Enter);
-   * onEnter(texto) al pulsar Enter.
+   * Conecta un buscador (input + botón de borrar + botón «Buscar»).
+   * onQuery(texto) se llama al escribir; onEnter(texto) al pulsar Enter;
+   * onSearch(texto) al pulsar el botón «Buscar» (por defecto ejecuta onQuery).
    */
-  function gbBindSearchBox(inputId, onQuery, onEnter) {
+  function gbBindSearchBox(inputId, onQuery, onEnter, onSearch) {
     var input = document.getElementById(inputId);
-    var clear = document.getElementById(inputId + '-clear');
+    var root = input.parentNode;
+    var clear = document.getElementById(inputId + '-clear') || (root && root.querySelector('.cp-gb-search-clear'));
+    var btn = document.getElementById(inputId + '-btn') || (root && root.querySelector('.cp-gb-search-btn'));
     var sync = function () { if (clear) clear.hidden = !input.value; };
     input.addEventListener('input', function () { sync(); onQuery(input.value); });
-    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (onEnter) onEnter(input.value); } });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (e.isComposing || e.keyCode === 229) return;
+        sync();
+        onQuery(input.value);
+        if (onEnter) onEnter(input.value);
+      }
+    });
     if (clear) clear.addEventListener('click', function () { input.value = ''; sync(); onQuery(''); input.focus(); });
+    if (btn) btn.addEventListener('click', function () {
+      sync();
+      if (onSearch) onSearch(input.value);
+      else onQuery(input.value);
+    });
     sync();
   }
 
