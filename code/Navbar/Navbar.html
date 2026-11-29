@@ -112,7 +112,14 @@
         return dom + '/admin';
       }
     }
-    // 2. Si document.referrer viene del dominio propio (no de subdominios internos de Google)
+    // 2. Si la página corre directamente en el dominio propio (no en el iframe de Google)
+    if (window.location && window.location.hostname &&
+        !window.location.hostname.includes('googleusercontent.com') &&
+        !window.location.hostname.includes('script.google.com') &&
+        !window.location.hostname.includes('sites.google.com')) {
+      return '/admin';
+    }
+    // 3. Si document.referrer viene del dominio propio (no de subdominios internos de Google)
     try {
       if (document.referrer) {
         var ref = new URL(document.referrer);
@@ -124,7 +131,7 @@
         }
       }
     } catch (_) {}
-    // 3. Dominio oficial por defecto
+    // 4. Dominio oficial por defecto
     return 'https://gymbarsgt.com/admin';
   }
 
@@ -141,13 +148,7 @@
         .withSuccessHandler(function (res) {
           var adminEl = document.getElementById('navAdminItem');
           if (adminEl) {
-            if (res && res.authorized) {
-              var link = document.getElementById('navAdminLink');
-              if (link && res.adminUrl) link.href = res.adminUrl;
-              adminEl.style.display = 'block';
-            } else {
-              adminEl.style.display = 'none';
-            }
+            adminEl.style.display = (res && res.authorized) ? 'block' : 'none';
           }
         })
         .withFailureHandler(function () {
