@@ -122,12 +122,12 @@ function gbProgressOverview_() {
     return gbPaymentRank_(a.pago.code) - gbPaymentRank_(b.pago.code) || b.prioridad - a.prioridad || a.nombre.localeCompare(b.nombre, 'es');
   });
 
-  // Asistencia por semana (últimas 8, la más reciente al final).
+  // Asistencia por semana (últimas 8, la más reciente al final): miembros y visitantes por día por separado.
   var thisMonday = gbWeekStart_(today);
   var weeks = [];
   for (var i = 7; i >= 0; i--) {
     var from = new Date(thisMonday.getFullYear(), thisMonday.getMonth(), thisMonday.getDate() - 7 * i, 12);
-    weeks.push({ desde: gbFmtDate_(from), from: from, visitas: 0, personas: {} });
+    weeks.push({ desde: gbFmtDate_(from), from: from, visitas: 0, personas: {}, visitantes: 0, visitantesPersonas: {} });
   }
   attendance.forEach(function (a) {
     var d = gbParseDate_(a.Fecha);
@@ -140,18 +140,44 @@ function gbProgressOverview_() {
     weeks[index].personas[a.MemberID] = true;
   });
 
+  var dropins = [];
+  try { dropins = gbListTail_('dropins', 3000); } catch (_) {}
+  dropins.forEach(function (v) {
+    var d = gbParseDate_(v.Fecha);
+    if (!d) return;
+    var diff = gbDaysBetween_(weeks[0].from, d);
+    if (diff < 0) return;
+    var index = Math.floor(diff / 7);
+    if (index >= weeks.length) return;
+    weeks[index].visitantes++;
+    weeks[index].visitantesPersonas[gbDropinKey_(v)] = true;
+  });
+
   var todayRows = attendance.filter(function (a) { return gbFmtDate_(a.Fecha) === today; });
   var todayPeople = {};
   todayRows.forEach(function (a) { todayPeople[a.MemberID] = true; });
 
+  var ranking = null;
+  try { ranking = gbRankingOverview_(attendance); } catch (e) { log_('ranking', 'ERROR', String(e.message || e).substring(0, 200)); }
+
   return {
     ok: true,
-    hoy: { fecha: today, visitas: todayRows.length, personas: Object.keys(todayPeople).length },
+    ranking: ranking,
+    hoy: { fecha: today, visitas: todayRows.length, personas: Object.keys(todayPeople).length,
+           visitantes: ranking ? gbDropinsToday_().total : 0 },
     miembros: counts,
     atencion: attention.slice(0, 100),
     totalAtencion: attention.length,
     sinSeguimiento: { cantidad: hidden, dias: trackingDays },
-    semanas: weeks.map(function (w) { return { desde: w.desde, visitas: w.visitas, personas: Object.keys(w.personas).length }; }),
+    semanas: weeks.map(function (w) {
+      return {
+        desde: w.desde,
+        visitas: w.visitas,
+        personas: Object.keys(w.personas).length,
+        visitantes: w.visitantes,
+        visitantesPersonas: Object.keys(w.visitantesPersonas).length
+      };
+    }),
     controlAsistencia: !!start
   };
 }

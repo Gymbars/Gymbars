@@ -27,10 +27,11 @@
     var stats =
       '<div class="cp-gb-stats">' +
         '<div class="cp-gb-stat"><b>' + m.activos + '</b><span>Miembros activos</span></div>' +
-        '<div class="cp-gb-stat is-ok"><b>' + o.hoy.personas + '</b><span>Vinieron hoy</span></div>' +
+        '<div class="cp-gb-stat is-ok"><b>' + o.hoy.personas + '</b><span>Miembros hoy</span></div>' +
         '<div class="cp-gb-stat ' + (pago.vencido ? 'is-bad' : '') + '"><b>' + (pago.vencido || 0) + '</b><span>Mensualidad vencida</span></div>' +
         '<div class="cp-gb-stat ' + (pago.por_vencer ? 'is-warn' : '') + '"><b>' + ((pago.por_vencer || 0) + (pago.gracia || 0)) + '</b><span>Por vencer o en gracia</span></div>' +
         '<div class="cp-gb-stat"><b>' + (pago.sin_pagos || 0) + '</b><span>Sin pagos registrados</span></div>' +
+        '<div class="cp-gb-stat"><b>' + (o.hoy.visitantes || 0) + '</b><span>Visitantes por día hoy</span></div>' +
       '</div>';
 
     var banner = '';
@@ -56,12 +57,27 @@
       (o.totalAtencion > o.atencion.length ? '<p class="cp-hint" style="margin-top:8px">Mostrando ' + o.atencion.length + ' de ' + o.totalAtencion + '.</p>' : '');
     }
 
-    var maxVisits = Math.max.apply(null, o.semanas.map(function (w) { return w.visitas; }).concat([1]));
+    var hasVisitors = o.semanas.some(function (w) { return (w.visitantes || 0) > 0; });
+    var maxVisits = Math.max.apply(null, o.semanas.map(function (w) {
+      return Math.max(w.visitas || 0, w.visitantes || 0);
+    }).concat([1]));
     var weeks = '<div class="cp-gb-weeks">' + o.semanas.map(function (w) {
-      var h = Math.round((w.visitas / maxVisits) * 100);
+      var v = w.visitantes || 0, vp = w.visitantesPersonas || 0;
+      var mh = w.visitas > 0 ? Math.max(Math.round((w.visitas / maxVisits) * 100), 5) : 2;
+      var vh = Math.max(Math.round((v / maxVisits) * 100), 5);
       var d = gbDate(w.desde);
-      return '<div class="cp-gb-week" title="Semana del ' + cpEsc(d) + ': ' + w.visitas + ' visitas, ' + w.personas + ' personas">' +
-        '<b>' + w.visitas + '</b><i style="height:' + Math.max(h, 2) + '%"></i><span>' + cpEsc(d.slice(0, 5)) + '</span></div>';
+      var memberTip = 'Semana del ' + d + ' · Miembros: ' + gbPlural(w.visitas, 'visita', 'visitas') + ', ' + gbPlural(w.personas, 'persona', 'personas');
+      var visitorTip = 'Semana del ' + d + ' · Visitantes por día: ' + gbPlural(v, 'visita', 'visitas') + ', ' + gbPlural(vp, 'persona', 'personas');
+      return '<div class="cp-gb-week">' +
+        '<div class="cp-gb-week-bars">' +
+          '<div class="cp-gb-week-col" tabindex="0" role="img" aria-label="' + cpEsc(memberTip) + '" data-tip="' + cpEsc(memberTip) + '">' +
+            '<b>' + w.visitas + '</b><i style="height:' + mh + '%"></i></div>' +
+          (v > 0
+            ? '<div class="cp-gb-week-col is-visitors" tabindex="0" role="img" aria-label="' + cpEsc(visitorTip) + '" data-tip="' + cpEsc(visitorTip) + '">' +
+                '<em>' + v + '</em><i style="height:' + vh + '%"></i></div>'
+            : '') +
+        '</div>' +
+        '<span>' + cpEsc(d.slice(0, 5)) + '</span></div>';
     }).join('') + '</div>';
 
     var portfolio =
@@ -82,18 +98,88 @@
         '<span class="cp-hint">Se reactivan solos al registrarles un pago. Los días se cambian en Ajustes.</span></div>';
     }
 
-    root.innerHTML = stats + banner + stale +
-      '<div class="cp-gb-cols">' +
-        '<div><div class="cp-gb-section-head"><h3>Necesitan atención (' + o.totalAtencion + ')</h3></div>' + attention + '</div>' +
+    root.innerHTML = stats + banner + stale + gbRankingSection(o.ranking) +
+      '<div class="cp-gb-cols cp-gb-cols--aligned">' +
+        '<div class="cp-gb-section-head"><h3>Necesitan atención (' + o.totalAtencion + ')</h3></div>' +
+        '<div id="gb-p-attention">' + attention + '</div>' +
         '<div>' +
-          '<div class="cp-panel"><div class="cp-gb-section-head"><h3>Visitas por semana</h3></div>' + weeks +
+          '<div class="cp-panel" id="gb-p-weeks"><div class="cp-gb-section-head"><h3>Visitas por semana</h3>' +
+            (hasVisitors ? '<span class="cp-gb-weeks-legend"><span><i class="is-members"></i>Miembros</span><span><i class="is-visitors"></i>Visitantes</span></span>' : '') +
+            '</div>' + weeks +
             (o.controlAsistencia ? '' : '<p class="cp-hint">Sin datos todavía.</p>') + '</div>' +
           '<div class="cp-panel"><div class="cp-gb-section-head"><h3>Estado de las mensualidades</h3></div>' + portfolio + '</div>' +
         '</div>' +
       '</div>';
   }
 
+  // ---------- Ranking: top 3 de asistencia y de cada reto ----------
+
+  function gbDiasText(it) { return '<b>' + it.dias + '</b> ' + (it.dias === 1 ? 'día' : 'días'); }
+
+  function gbRankingSection(r) {
+    if (!r) return '';
+    var att = r.asistencia, prev = r.mesPasado;
+    var attReward = function (period, label) {
+      return function (it) {
+        return { type: 'premio_asistencia', memberId: it.memberId, nombre: it.nombre, posicion: it.posicion, periodo: period, contexto: 'Asistencia de ' + label };
+      };
+    };
+    var cards = [];
+    cards.push('<div class="cp-panel cp-gb-podium">' +
+      '<div class="cp-gb-section-head"><h3>Top asistencia · ' + cpEsc(att.mes) + '</h3>' +
+        '<button type="button" class="cp-btn cp-btn--small cp-btn--ghost" data-rank-all="mes">Ver ranking</button></div>' +
+      gbRankList(att.top, gbDiasText, { reward: attReward(att.clave, att.mes), empty: 'Nadie ha registrado asistencia este mes.' }) +
+      (att.participantes > 3 ? '<p class="cp-hint" style="margin-top:8px">' + att.participantes + ' miembros con asistencia este mes. Se cuentan los días distintos que vinieron.</p>' : '') +
+    '</div>');
+    if (prev.top.length) {
+      cards.push('<div class="cp-panel cp-gb-podium">' +
+        '<div class="cp-gb-section-head"><h3>Ganadores de ' + cpEsc(prev.mes) + '</h3>' +
+          '<button type="button" class="cp-btn cp-btn--small cp-btn--ghost" data-rank-all="mes_pasado">Ver ranking</button></div>' +
+        gbRankList(prev.top, gbDiasText, { reward: attReward(prev.clave, prev.mes) }) +
+        '<p class="cp-hint" style="margin-top:8px">Mes cerrado: buen momento para entregar los premios.</p>' +
+      '</div>');
+    }
+    r.retos.forEach(function (c) {
+      cards.push('<div class="cp-panel cp-gb-podium">' +
+        '<div class="cp-gb-section-head"><h3>Reto · ' + cpEsc(c.nombre) + '</h3>' +
+          '<button type="button" class="cp-btn cp-btn--small cp-btn--ghost" data-open-reto="' + cpEsc(c.retoId) + '">Abrir</button></div>' +
+        gbRankList(c.top, function (it) { return '<b>' + cpEsc(String(it.valor)) + '</b> ' + cpEsc(c.unidad); }, {
+          reward: function (it) { return { type: 'premio_reto', memberId: it.memberId, nombre: it.nombre, posicion: it.posicion, retoId: c.retoId, contexto: 'Reto «' + c.nombre + '»' }; },
+          empty: 'Todavía no hay puntajes en este reto.'
+        }) +
+      '</div>');
+    });
+    if (!r.retos.length) {
+      cards.push('<div class="cp-panel cp-gb-podium"><div class="cp-gb-section-head"><h3>Retos</h3></div>' +
+        '<p class="cp-hint">No hay retos activos. Crea uno en la pestaña Retos (máximo de dominadas, plancha más larga…) y aquí verás a los 3 mejores.</p>' +
+        '<button type="button" class="cp-btn cp-btn--small" data-goto-retos>Ir a Retos</button></div>');
+    }
+    return '<div class="cp-gb-section-head" style="margin-top:4px"><h3>Ranking</h3></div><div class="cp-gb-podiums">' + cards.join('') + '</div>';
+  }
+
+  /** Ranking completo de asistencia en una ventana. */
+  function gbAttendanceRankingModal(which) {
+    var modal = gbModal({ title: 'Ranking de asistencia', size: 'lg', autofocus: false, body: gbSkeleton(6),
+      foot: [{ label: 'Cerrar', onClick: function (h) { h.close(); } }] });
+    gbCall('rankings.attendance', [which], function (r) {
+      modal.setTitle('Ranking de asistencia · ' + r.mes);
+      modal.body.innerHTML = '<p class="cp-hint" style="margin-bottom:10px">Días distintos que vino cada miembro (dos escaneos el mismo día cuentan uno).</p>' +
+        gbRankList(r.items, gbDiasText, {
+          reward: function (it) {
+            return it.posicion <= 3 ? { type: 'premio_asistencia', memberId: it.memberId, nombre: it.nombre, posicion: it.posicion, periodo: r.clave, contexto: 'Asistencia de ' + r.mes } : null;
+          },
+          empty: 'Nadie ha registrado asistencia en ' + r.mes + '.'
+        });
+    }, { fail: function (msg) { modal.close(); cpToast(msg, 'error'); } });
+  }
+
   document.addEventListener('click', function (e) {
+    var all = e.target.closest('#gb-progress [data-rank-all]');
+    if (all) { gbAttendanceRankingModal(all.getAttribute('data-rank-all')); return; }
+    var reto = e.target.closest('#gb-progress [data-open-reto]');
+    if (reto) { gbOpenChallenge(reto.getAttribute('data-open-reto')); return; }
+    if (e.target.closest('#gb-progress [data-goto-retos]')) { cpSwitchTab('retos'); return; }
+    if (e.target.closest('#gb-progress [data-reward], #gb-progress [data-rank-open]')) return;   // los maneja GestionCommon
     if (e.target.closest('#gb-p-archive')) {
       gbConfirm('Los miembros sin actividad pasarán a «Inactivo». No se borra nada y se reactivan al registrar un pago.',
         { title: 'Archivar miembros sin actividad', okLabel: 'Archivar' }, function () {
@@ -109,4 +195,63 @@
     var row = e.target.closest('#gb-progress [data-open]');
     if (row && typeof gbOpenMember === 'function') gbOpenMember(row.getAttribute('data-open'), row.getAttribute('data-name'));
   });
+
+  // Tooltip accesible (hover, teclado y Escape) para las barras semanales, sin negritas.
+  (function initWeekTooltip() {
+    var tip = null, active = null, hideTimer = null;
+    function ensureTip() {
+      if (tip) return tip;
+      tip = document.createElement('div');
+      tip.id = 'gb-week-tip';
+      tip.className = 'cp-gb-tip';
+      tip.setAttribute('role', 'tooltip');
+      tip.hidden = true;
+      document.body.appendChild(tip);
+      tip.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+      tip.addEventListener('mouseleave', scheduleHide);
+      return tip;
+    }
+    function show(el) {
+      clearTimeout(hideTimer);
+      active = el;
+      var box = ensureTip();
+      box.textContent = el.getAttribute('data-tip') || '';
+      box.hidden = false;
+      var anchor = el.firstElementChild || el;
+      var r = anchor.getBoundingClientRect(), col = el.getBoundingClientRect(), tr = box.getBoundingClientRect();
+      var left = Math.max(8, Math.min(window.innerWidth - tr.width - 8, col.left + col.width / 2 - tr.width / 2));
+      var top = r.top - tr.height - 6;
+      if (top < 8) top = col.bottom + 6;
+      box.style.left = Math.round(left) + 'px';
+      box.style.top = Math.round(top) + 'px';
+    }
+    function hide() {
+      clearTimeout(hideTimer);
+      active = null;
+      if (tip) tip.hidden = true;
+    }
+    function scheduleHide() {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hide, 90);
+    }
+    document.addEventListener('mouseover', function (e) {
+      var el = e.target.closest('#gb-progress [data-tip]');
+      if (el) show(el); else if (active && (!tip || !tip.contains(e.target))) scheduleHide();
+    });
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest('#gb-progress [data-tip]');
+      if (el) show(el); else if (active && (!tip || !tip.contains(e.target))) hide();
+    });
+    document.addEventListener('focusin', function (e) {
+      var el = e.target.closest('#gb-progress [data-tip]');
+      if (el) show(el); else if (active) hide();
+    });
+    document.addEventListener('focusout', function (e) {
+      if (active && e.target === active) scheduleHide();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && active) hide();
+    });
+    document.addEventListener('scroll', function () { if (active) hide(); }, true);
+  })();
 </script>

@@ -117,6 +117,63 @@ function gbSchema_() {
       headers: ['Tipo', 'Canal', 'Asunto', 'Texto'],
       lists: { Canal: ['WhatsApp', 'Email'] }
     },
+    challenges: {
+      name: 'Retos',
+      headers: ['RetoID', 'Nombre', 'Descripcion', 'Unidad', 'MejorEs', 'Estado', 'CreadoEn'],
+      id: { field: 'RetoID', prefix: 'RT-', pad: 3 },
+      dateTimes: ['CreadoEn'],
+      text: ['RetoID'],
+      lists: { MejorEs: ['Mayor', 'Menor'], Estado: ['Activo', 'Cerrado'] },
+      autoCreate: true
+    },
+    scores: {
+      name: 'RetoPuntajes',
+      headers: ['PuntajeID', 'RetoID', 'MemberID', 'Fecha', 'Valor', 'Nota', 'RegistradoPor'],
+      id: { field: 'PuntajeID', prefix: 'PT-', pad: 5 },
+      dates: ['Fecha'],
+      numbers: ['Valor'],
+      text: ['PuntajeID', 'RetoID', 'MemberID'],
+      autoCreate: true
+    },
+    dropins: {
+      name: 'Visitantes',
+      headers: ['VisitaID', 'Fecha', 'FechaHora', 'Nombre', 'Telefono', 'Monto', 'Nota', 'RegistradoPor'],
+      id: { field: 'VisitaID', prefix: 'VD-', pad: 5 },
+      dates: ['Fecha'],
+      dateTimes: ['FechaHora'],
+      numbers: ['Monto'],
+      text: ['VisitaID', 'Telefono'],
+      autoCreate: true
+    },
+    products: {
+      name: 'Productos',
+      headers: ['ProductoID', 'Nombre', 'Precio', 'PromoCantidad', 'PromoPrecio', 'Stock', 'Activo', 'CreadoEn'],
+      id: { field: 'ProductoID', prefix: 'PR-', pad: 3 },
+      dateTimes: ['CreadoEn'],
+      numbers: ['Precio', 'PromoCantidad', 'PromoPrecio', 'Stock'],
+      text: ['ProductoID'],
+      lists: { Activo: ['Si', 'No'] },
+      autoCreate: true
+    },
+    sales: {
+      name: 'Ventas',
+      headers: ['VentaID', 'Fecha', 'FechaHora', 'ProductoID', 'Producto', 'Cantidad', 'Total', 'Nota', 'RegistradoPor'],
+      id: { field: 'VentaID', prefix: 'VN-', pad: 5 },
+      dates: ['Fecha'],
+      dateTimes: ['FechaHora'],
+      numbers: ['Cantidad', 'Total'],
+      text: ['VentaID', 'ProductoID'],
+      autoCreate: true
+    },
+    expenses: {
+      name: 'Gastos',
+      headers: ['GastoID', 'Fecha', 'Concepto', 'Categoria', 'Monto', 'Nota', 'RegistradoPor'],
+      id: { field: 'GastoID', prefix: 'GS-', pad: 5 },
+      dates: ['Fecha'],
+      numbers: ['Monto'],
+      text: ['GastoID'],
+      autoCreate: true
+    },
     config: {
       name: 'ConfigGym',
       headers: ['Clave', 'Valor'],
@@ -221,7 +278,25 @@ function gbTemplateSeed_() {
     ['carnet', 'WhatsApp', '',
       'Hola {nombre} 🎟️ Este es tu carnet de {gym} con tu código QR para registrar tu asistencia: {enlace}'],
     ['carnet', 'Email', 'Tu carnet de {gym}',
-      'Hola {nombre},\n\nEste es tu carnet de {gym} con tu código QR para registrar tu asistencia: {enlace}\n\nEquipo {gym}']
+      'Hola {nombre},\n\nEste es tu carnet de {gym} con tu código QR para registrar tu asistencia: {enlace}\n\nEquipo {gym}'],
+    ['premio_asistencia', 'WhatsApp', '',
+      '🏆 ¡Felicidades, {nombre}!\n\n' +
+      'Quedaste en el puesto #{posicion} de asistencia de {gym} en {mes}, con {valor} días de entrenamiento 💪\n\n' +
+      'Como premio te ganaste: {premio} 🎁\n' +
+      'Pásalo a recoger en tu próxima visita.\n\n' +
+      '¡Gracias por tu constancia! Sigue así 🔥\n\nEquipo {gym}'],
+    ['premio_asistencia', 'Email', '¡Ganaste un premio por tu asistencia en {gym}!',
+      'Hola {nombre},\n\nQuedaste en el puesto #{posicion} de asistencia de {gym} en {mes}, con {valor} días de entrenamiento.\n\n' +
+      'Como premio te ganaste: {premio}. Pásalo a recoger en tu próxima visita.\n\n¡Gracias por tu constancia!\n\nEquipo {gym}'],
+    ['premio_reto', 'WhatsApp', '',
+      '🥇 ¡Lo lograste, {nombre}!\n\n' +
+      'Quedaste en el puesto #{posicion} del reto «{reto}» de {gym} con {valor} 👏\n\n' +
+      'Tu premio: {premio} 🎁\n' +
+      'Reclámalo con el coach en tu próximo entrenamiento.\n\n' +
+      '¡A por el siguiente reto! 💪\n\nEquipo {gym}'],
+    ['premio_reto', 'Email', 'Ganaste en el reto «{reto}» de {gym}',
+      'Hola {nombre},\n\nQuedaste en el puesto #{posicion} del reto «{reto}» de {gym} con {valor}.\n\n' +
+      'Tu premio: {premio}. Reclámalo con el coach en tu próximo entrenamiento.\n\nEquipo {gym}']
   ];
 }
 
@@ -240,7 +315,18 @@ function gbConfigSeed_() {
     ['email_activo', 'SI'],
     ['asistencia_desde', ''],
     ['scanner_url', ''],
-    ['automatizacion_activa', 'NO']
+    ['automatizacion_activa', 'NO'],
+    ['precio_visita', '10']
+  ];
+}
+
+/** Productos iniciales del gimnasio (agua con promo 2×Q5 y snacks saludables). */
+function gbProductSeed_() {
+  var d = new Date(2026, 0, 1, 12, 0, 0);
+  return [
+    ['PR-001', 'Botella de agua', 3, 2, 5, '', 'Si', d],
+    ['PR-002', 'Snack saludable Q10', 10, '', '', '', 'Si', d],
+    ['PR-003', 'Snack saludable Q15', 15, '', '', '', 'Si', d]
   ];
 }
 
@@ -256,26 +342,36 @@ function gbSetupSchemaSheets_(ss) {
   var created = [];
 
   Object.keys(schema).forEach(function (key) {
-    var spec = schema[key];
-    var sheet = ss.getSheetByName(spec.name);
-    if (!sheet) {
-      sheet = ss.insertSheet(spec.name);
-      created.push(spec.name);
-    }
-    // Una hoja nueva trae 26 columnas; Evaluaciones necesita 31.
-    if (sheet.getMaxColumns() < spec.headers.length) {
-      sheet.insertColumnsAfter(sheet.getMaxColumns(), spec.headers.length - sheet.getMaxColumns());
-    }
-    if (sheet.getLastRow() === 0) {
-      sheet.getRange(1, 1, 1, spec.headers.length).setValues([spec.headers]).setFontWeight('bold');
-      sheet.setFrozenRows(1);
-    }
-    gbApplySheetFormats_(sheet, spec);
+    if (gbSetupOneSheet_(ss, schema[key])) created.push(schema[key].name);
   });
 
   gbSeedIfEmpty_(ss, schema.exercises, gbExerciseSeed_());
   gbSeedIfEmpty_(ss, schema.templates, gbTemplateSeed_());
   gbSeedIfEmpty_(ss, schema.config, gbConfigSeed_());
+  gbSeedIfEmpty_(ss, schema.products, gbProductSeed_());
+  return created;
+}
+
+/**
+ * Crea (si falta) UNA pestaña del modelo con encabezados, formatos y validaciones.
+ * @return {boolean} true si la pestaña se creó.
+ */
+function gbSetupOneSheet_(ss, spec) {
+  var sheet = ss.getSheetByName(spec.name);
+  var created = false;
+  if (!sheet) {
+    sheet = ss.insertSheet(spec.name);
+    created = true;
+  }
+  // Una hoja nueva trae 26 columnas; Evaluaciones necesita 31.
+  if (sheet.getMaxColumns() < spec.headers.length) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), spec.headers.length - sheet.getMaxColumns());
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, spec.headers.length).setValues([spec.headers]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  gbApplySheetFormats_(sheet, spec);
   return created;
 }
 

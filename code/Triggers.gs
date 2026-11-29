@@ -287,7 +287,8 @@ function gbConfigRules_() {
     ventana_scan_minutos: { type: 'int', min: 5, max: 1440, label: 'Minutos para ignorar un segundo escaneo' },
     hora_diaria: { type: 'int', min: 0, max: 23, label: 'Hora del proceso diario' },
     email_activo: { type: 'flag', label: 'Enviar correos automáticamente' },
-    scanner_url: { type: 'url', label: 'Dirección de la página del escáner' }
+    scanner_url: { type: 'url', label: 'Dirección de la página del escáner' },
+    precio_visita: { type: 'int', min: 0, max: 1000, label: 'Precio de la visita por día para no miembros (Q)' }
   };
 }
 

@@ -47,11 +47,50 @@ try {
   const b = await launchChrome({ width: 1360, height: 900 });
 
   await run('Admin · escritorio', async () => {
+    await adminApi('dropins.register', { nombre: 'Visitante Prueba', telefono: '55112233' });
     await b.goto(`${BASE}/?tab=progreso`);
     await b.waitFor('#gb-progress .cp-gb-stat');
     log('Progreso carga con cifras');
-    await b.shot(join(OUT, '01-progreso.png'));
     assert.ok((await b.count('#gb-progress [data-open]')) > 3, 'lista de atención');
+    const lastStat = await b.text('#gb-progress .cp-gb-stats .cp-gb-stat:last-child span');
+    assert.equal(lastStat.trim(), 'Visitantes por día hoy', 'Visitantes por día hoy va al final');
+    const podiumTitles = await b.evaluate(`Array.prototype.map.call(document.querySelectorAll('#gb-progress .cp-gb-podium h3'), function(h){ return h.textContent; }).join(' | ')`);
+    assert.ok(!/Visitantes por día/i.test(podiumTitles), 'sin tarjeta mensual de visitantes en Ranking');
+    const weekCheck = JSON.parse(await b.evaluate(`(function(){
+      var head = document.querySelector('#gb-progress .cp-gb-cols--aligned > .cp-gb-section-head').getBoundingClientRect();
+      var a = document.querySelector('#gb-p-attention > :first-child').getBoundingClientRect();
+      var w = document.getElementById('gb-p-weeks').getBoundingClientRect();
+      var zeroWeekVisitorBars = document.querySelectorAll('#gb-p-weeks .cp-gb-week:first-child .cp-gb-week-col.is-visitors').length;
+      var mBar = document.querySelector('#gb-p-weeks .cp-gb-week:last-child .cp-gb-week-col:not(.is-visitors) i').getBoundingClientRect();
+      var vCol = document.querySelector('#gb-p-weeks .cp-gb-week:last-child .cp-gb-week-col.is-visitors');
+      var vBar = vCol.querySelector('i').getBoundingClientRect();
+      var vLabel = vCol.querySelector('em');
+      vCol.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      var tip = document.getElementById('gb-week-tip');
+      return JSON.stringify({
+        headAboveCard: head.bottom <= a.top + 1,
+        diff: Math.abs(a.top - w.top),
+        zeroWeekVisitorBars: zeroWeekVisitorBars,
+        thinner: vBar.width < mBar.width,
+        labelWeight: getComputedStyle(vLabel).fontWeight,
+        labelText: vLabel.textContent,
+        tipVisible: !!(tip && !tip.hidden),
+        tipText: tip ? tip.textContent : '',
+        tipWeight: tip ? getComputedStyle(tip).fontWeight : ''
+      });
+    })()`));
+    assert.equal(weekCheck.headAboveCard, true, 'Necesitan atención queda fuera y encima de la tarjeta blanca');
+    assert.ok(weekCheck.diff <= 1, 'Necesitan atención y Visitas por semana alineados arriba: diff=' + weekCheck.diff);
+    assert.equal(weekCheck.zeroWeekVisitorBars, 0, 'sin barra de visitantes cuando hay 0 visitas');
+    assert.equal(weekCheck.thinner, true, 'la barra de visitantes es más delgada');
+    assert.equal(weekCheck.labelWeight, '400', 'etiqueta de visitantes sin negritas');
+    assert.equal(weekCheck.labelText, '1', 'cuenta el visitante registrado hoy');
+    assert.equal(weekCheck.tipVisible, true, 'el tooltip se muestra al enfocar');
+    assert.match(weekCheck.tipText, /Visitantes por día: 1 visita, 1 persona/);
+    assert.equal(weekCheck.tipWeight, '400', 'el tooltip va sin negritas');
+    await b.shot(join(OUT, '01-progreso.png'));
+    await b.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    assert.equal(await b.evaluate(`document.getElementById('gb-week-tip').hidden`), true, 'Escape cierra el tooltip');
     // La lista empieza por los que están al día y termina con los de peor estado
     const rank = { al_dia: 0, por_vencer: 1, gracia: 2, vencido: 3, sin_pagos: 4 };
     const list = (await adminApi('progress.overview')).atencion.map(a => rank[a.pago.code]);
@@ -166,14 +205,14 @@ try {
     await b.waitFor('.cp-gb-field.has-error');
     log('Validación del formulario: ' + (await b.count('.cp-gb-field.has-error')) + ' campos con error');
     await b.shot(join(OUT, '09-form-miembro-errores.png'));
-    await b.type('[name="nombres"]', 'Rosa');
-    await b.type('[name="apellidos"]', 'Prueba Gómez');
-    await b.type('[name="dpi"]', '2999999999999');
-    await b.type('[name="fechaNacimiento"]', '1992-05-20');
-    await b.type('[name="telefono"]', '45678901');
-    await b.type('[name="genero"]', 'Femenino');
-    await b.type('[name="mensualidad"]', '150');
-    await b.type('[name="diaPago"]', '10');
+    await b.type('.cp-gb-modal [name="nombres"]', 'Rosa');
+    await b.type('.cp-gb-modal [name="apellidos"]', 'Prueba Gómez');
+    await b.type('.cp-gb-modal [name="dpi"]', '2999999999999');
+    await b.type('.cp-gb-modal [name="fechaNacimiento"]', '1992-05-20');
+    await b.type('.cp-gb-modal [name="telefono"]', '45678901');
+    await b.type('.cp-gb-modal [name="genero"]', 'Femenino');
+    await b.type('.cp-gb-modal [name="mensualidad"]', '150');
+    await b.type('.cp-gb-modal [name="diaPago"]', '10');
     await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
     await b.waitFor('.cp-gb-modal [data-act="pay"]');
     log('Miembro nuevo creado: ' + (await b.text('.cp-gb-modal-head h2')));
@@ -183,19 +222,19 @@ try {
     await b.click('#gb-m-new');
     await b.waitFor('.cp-gb-modal [name="nombres"]');
     const fillKid = async birth => {
-      await b.type('[name="nombres"]', 'Niño');
-      await b.type('[name="apellidos"]', 'Sin Documento');
-      await b.type('[name="fechaNacimiento"]', birth);
-      await b.type('[name="telefono"]', '45670011');
-      await b.type('[name="genero"]', 'Masculino');
-      await b.type('[name="mensualidad"]', '100');
-      await b.type('[name="diaPago"]', '12');
+      await b.type('.cp-gb-modal [name="nombres"]', 'Niño');
+      await b.type('.cp-gb-modal [name="apellidos"]', 'Sin Documento');
+      await b.type('.cp-gb-modal [name="fechaNacimiento"]', birth);
+      await b.type('.cp-gb-modal [name="telefono"]', '45670011');
+      await b.type('.cp-gb-modal [name="genero"]', 'Masculino');
+      await b.type('.cp-gb-modal [name="mensualidad"]', '100');
+      await b.type('.cp-gb-modal [name="diaPago"]', '12');
     };
     await fillKid('1990-01-01');
     await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
     await b.waitFor('.cp-gb-field.has-error [name="dpi"]');
-    assert.match(await b.text('[data-err="dpi"]'), /obligatorio/);
-    await b.type('[name="fechaNacimiento"]', new Date(Date.now() - 10 * 365.25 * 864e5).toISOString().slice(0, 10));
+    assert.match(await b.text('.cp-gb-modal [data-err="dpi"]'), /obligatorio/);
+    await b.type('.cp-gb-modal [name="fechaNacimiento"]', new Date(Date.now() - 10 * 365.25 * 864e5).toISOString().slice(0, 10));
     await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
     await b.waitFor('.cp-gb-modal [data-act="pay"]');
     assert.match(await b.text('.cp-gb-modal-head h2'), /Niño/);
@@ -206,7 +245,16 @@ try {
     // --- Mensajes
     await b.click('[data-tab="mensajes"]');
     await b.waitFor('#gb-ms-list .cp-gb-msg');
-    log('Bandeja de mensajes: ' + (await b.count('#gb-ms-list .cp-gb-msg')) + ' pendientes');
+    const totalPendingMsgs = await b.count('#gb-ms-list .cp-gb-msg');
+    log('Bandeja de mensajes: ' + totalPendingMsgs + ' pendientes');
+    assert.equal(await b.count('#gb-ms-q-btn'), 1, 'botón Buscar en Mensajes');
+    assert.equal(await b.count('#gb-m-q-btn'), 1, 'botón Buscar en Miembros');
+    await b.type('#gb-ms-q', 'zzzz_no_existe');
+    await b.click('#gb-ms-q-btn');
+    await b.waitFor('#gb-ms-list .cp-empty');
+    await b.click('#gb-ms-q-clear');
+    await b.waitFor('#gb-ms-list .cp-gb-msg');
+    assert.equal(await b.count('#gb-ms-list .cp-gb-msg'), totalPendingMsgs, 'limpiar búsqueda restaura la bandeja');
     await b.shot(join(OUT, '10-mensajes.png'));
     await b.click('#gb-ms-templates');
     await b.waitFor('#gb-tpl-text');
@@ -214,12 +262,84 @@ try {
     await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
 
     // --- Asistencia
+    await adminApi('dropins.register', { nombre: 'Mario Gómez Ruiz', telefono: '55998877' });
     await b.click('[data-tab="asistencia"]');
     await b.waitFor('#gb-a-list .cp-gb-row');
-    await b.type('#gb-a-q', 'an');
+    const attAlign = JSON.parse(await b.evaluate(`(function(){
+      var mList = document.getElementById('gb-a-list').getBoundingClientRect();
+      var mPanel = document.getElementById('gb-a-manual-panel').getBoundingClientRect();
+      var vList = document.getElementById('gb-a-visitors').getBoundingClientRect();
+      var vPanel = document.getElementById('gb-a-v-panel').getBoundingClientRect();
+      return JSON.stringify({ diffTop: Math.abs(mList.top - mPanel.top), diffVisitors: Math.abs(vList.top - vPanel.top) });
+    })()`));
+    assert.ok(attAlign.diffTop <= 1, 'Registrar a mano alineado con Miembros hoy: diff=' + attAlign.diffTop);
+    assert.ok(attAlign.diffVisitors <= 1, 'Visitante por día alineado con Visitantes por día: diff=' + attAlign.diffVisitors);
+    assert.equal(await b.count('#gb-a-q-btn'), 1, 'botón Buscar en Asistencia');
+    assert.equal(await b.count('#gb-a-vq-btn'), 1, 'botón Buscar en Visitante por día');
+    await b.type('#gb-a-q', 'a');
     await b.waitFor('#gb-a-results [data-visit]');
-    log('Asistencia: ' + (await b.count('#gb-a-list .cp-gb-row')) + ' visitas hoy; búsqueda manual funciona');
+    // Buscar visitante anterior desde el primer carácter, registrar otra entrada e inscribirlo como miembro
+    await b.type('#gb-a-vq', 'm');
+    await b.waitFor('#gb-a-v-results [data-v-again]');
+    await b.click('#gb-a-v-results [data-v-again]');
+    await b.waitFor('.cp-gb-modal-foot .cp-btn--primary');                 // confirma entrada repetida hoy
+    await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
+    await sleep(300);
+    await b.type('#gb-a-vq', 'mario');
+    await b.waitFor('#gb-a-v-results [data-v-member]');
     await b.shot(join(OUT, '12-asistencia.png'));
+    await b.click('#gb-a-v-results [data-v-member]');
+    await b.waitFor('.cp-gb-modal [name="nombres"]');
+    assert.equal(await b.evaluate(`document.querySelector('.cp-gb-modal [name="nombres"]').value`), 'Mario');
+    assert.equal(await b.evaluate(`document.querySelector('.cp-gb-modal [name="apellidos"]').value`), 'Gómez Ruiz');
+    assert.equal(await b.evaluate(`document.querySelector('.cp-gb-modal [name="telefono"]').value`), '55998877');
+    await b.type('.cp-gb-modal [name="dpi"]', '2999888877776');
+    await b.type('.cp-gb-modal [name="fechaNacimiento"]', '1995-04-12');
+    await b.type('.cp-gb-modal [name="genero"]', 'Masculino');
+    await b.type('.cp-gb-modal [name="mensualidad"]', '150');
+    await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
+    await b.waitFor('.cp-gb-modal [data-act="pay"]');
+    await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
+    log('Asistencia: alineación superior, buscador de visitantes, repetir entrada y convertir en miembro');
+
+    // --- Retos (buscador de miembro en puntaje)
+    await b.click('[data-tab="retos"]');
+    await b.waitFor('#gb-rt-new');
+    await b.click('#gb-rt-new');
+    await b.waitFor('.cp-gb-modal [name="nombre"]');
+    await b.type('.cp-gb-modal [name="nombre"]', 'Dominadas');
+    await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
+    await b.waitFor('[data-rt-score]');
+    await b.click('[data-rt-score]');
+    await b.waitFor('#gb-rt-q-btn');
+    await b.type('#gb-rt-q', 'm');
+    await b.waitFor('#gb-rt-found [data-pick]');
+    await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
+
+    // --- Finanzas y productos (agua Q3 / 2×Q5, snacks Q10 y Q15, stock opcional y gastos)
+    await b.click('[data-tab="finanzas"]');
+    await b.waitFor('#gb-f-products .cp-gb-prod-row');
+    const finAlign = JSON.parse(await b.evaluate(`(function(){
+      var p = document.querySelector('#gb-f-products > :first-child').getBoundingClientRect();
+      var c = document.getElementById('gb-f-chart-panel').getBoundingClientRect();
+      return JSON.stringify({ diff: Math.abs(p.top - c.top) });
+    })()`));
+    assert.ok(finAlign.diff <= 1, 'Productos y gráfica de Finanzas alineados arriba: diff=' + finAlign.diff);
+    assert.equal(await b.count('#gb-f-q-btn'), 1, 'botón Buscar en Finanzas');
+    // Venta rápida con promoción 2 × Q5
+    await b.click('#gb-f-products .cp-gb-btn-promo');
+    await b.waitFor('#gb-f-movements .cp-gb-mov-row');
+    await b.click('#gb-f-new-expense');
+    await b.waitFor('.cp-gb-modal [name="concepto"]');
+    await b.type('.cp-gb-modal [name="concepto"]', 'Compra de agua');
+    await b.type('.cp-gb-modal [name="monto"]', '25');
+    await b.click('.cp-gb-modal:last-of-type .cp-gb-modal-foot .cp-btn--primary');
+    await sleep(400);
+    await b.type('#gb-f-q', 'a');
+    await b.waitFor('#gb-f-movements .cp-gb-mov-row');
+    await b.click('#gb-f-q-clear');
+    await b.shot(join(OUT, '17-finanzas.png'));
+    log('Finanzas: venta rápida 2×Q5, gasto registrado y búsqueda de movimientos');
 
     // --- Ajustes
     await b.click('[data-tab="ajustes"]');
@@ -322,11 +442,12 @@ try {
       log('Enter abre el primer resultado');
       await b.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(m){ m.remove(); }); GB.modals.length = 0;`);
 
-      // --- Asistencia: mismo buscador (icono, borrar, búsqueda local)
+      // --- Asistencia: mismo buscador (icono, borrar, búsqueda local) en miembros y visitantes
       await b.click('[data-tab="asistencia"]');
       await b.waitFor('#gb-a-q');
       assert.equal(await b.count('#gb-a-q ~ .cp-gb-search-clear'), 1);
-      assert.equal(await b.count('#pane-asistencia .cp-gb-search-icon'), 1);
+      assert.equal(await b.count('#gb-a-vq ~ .cp-gb-search-clear'), 1);
+      assert.equal(await b.count('#pane-asistencia .cp-gb-search-icon'), 2);
       await b.type('#gb-a-q', 'maria');
       await b.waitFor('#gb-a-results [data-visit]');
       log('Asistencia: el mismo buscador, también instantáneo');
@@ -372,8 +493,12 @@ try {
     const hidden = await c.evaluate(`Array.prototype.every.call(document.querySelectorAll('[data-role="admin"]'), function(e){ return e.hidden; })`);
     assert.equal(hidden, true, 'las opciones de Admin están ocultas');
     const navTabs = await c.evaluate(`Array.prototype.filter.call(document.querySelectorAll('.cp-nav-item'), function(e){ return !e.hidden; }).map(function(e){ return e.getAttribute('data-tab'); }).join(',')`);
-    assert.equal(navTabs, 'progreso,miembros,asistencia,mensajes');
+    assert.equal(navTabs, 'progreso,miembros,asistencia,retos,mensajes,finanzas');
     log('Menú del entrenador: ' + navTabs);
+    await c.click('[data-tab="finanzas"]');
+    await c.waitFor('#gb-f-products .cp-gb-prod-row');
+    await c.click('[data-tab="progreso"]');
+    await c.waitFor('#gb-progress .cp-gb-stat');
     await c.shot(join(OUT, '20-coach-progreso.png'));
 
     await c.click('[data-tab="miembros"]');

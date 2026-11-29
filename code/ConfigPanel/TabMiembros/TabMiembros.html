@@ -1,8 +1,9 @@
 <div class="cp-toolbar">
-  <div class="cp-gb-searchbox cp-gb-search">
+  <div class="cp-gb-searchbox cp-gb-search" role="search">
     <svg class="cp-gb-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
-    <input type="search" id="gb-m-q" placeholder="Buscar por nombre, ID, DPI o teléfono" autocomplete="off" aria-label="Buscar miembro" data-no-dirty>
+    <input type="search" id="gb-m-q" placeholder="Buscar por nombre, ID, DPI o teléfono" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="Buscar miembro" data-no-dirty>
     <button type="button" class="cp-gb-search-clear" id="gb-m-q-clear" aria-label="Borrar búsqueda" hidden>&times;</button>
+    <button type="button" class="cp-gb-search-btn" id="gb-m-q-btn">Buscar</button>
   </div>
   <select id="gb-m-estado" class="cp-gb-select" data-no-dirty aria-label="Filtrar por estado">
     <option value="">Todos los estados</option>
@@ -44,6 +45,7 @@
   /** Recarga la lista desde el servidor (tras guardar algo) y la vuelve a pintar. */
   function gbMembersSearch() {
     gbInvalidateMembers();
+    if (typeof gbInvalidateVisitors === 'function') gbInvalidateVisitors();
     gbGetMembers(function () { gbApplyMembersFilter(); }, { force: true });
   }
 
@@ -61,7 +63,7 @@
     if (!found.length && digits.length >= 6) gbServerSearchFallback();
   }
 
-  var gbServerSearchFallback = gbDebounce(function () {
+  function gbRunServerMembersSearch_() {
     var seq = ++GBM.seq;
     var query = GBM.query;
     gbCall('members.search', [query, { estado: GBM.estado, pago: GBM.pago }], function (result) {
@@ -69,7 +71,9 @@
       GBM.currentItems = result.items;
       gbRenderMembers(result);
     });
-  }, 350);
+  }
+
+  var gbServerSearchFallback = gbDebounce(gbRunServerMembersSearch_, 350);
 
   function gbRenderMembers(result) {
     var list = document.getElementById('gb-m-list');
@@ -103,6 +107,11 @@
     function () {                                   // Enter abre el primer resultado
       var first = (GBM.currentItems || [])[0];
       if (first) gbOpenMember(first.memberId, first.nombre);
+    },
+    function (text) {                               // Botón «Buscar» filtra y busca de inmediato
+      GBM.query = text;
+      gbApplyMembersFilter();
+      if (!(GBM.currentItems || []).length && text.trim()) gbRunServerMembersSearch_();
     });
   document.getElementById('gb-m-estado').addEventListener('change', function (e) { GBM.estado = e.target.value; gbApplyMembersFilter(); });
   document.getElementById('gb-m-pago').addEventListener('change', function (e) { GBM.pago = e.target.value; gbApplyMembersFilter(); });
@@ -166,7 +175,11 @@
       ['Asistencia', d.asistencia.total
         ? 'Última visita ' + gbDate(d.asistencia.ultima) + ' <span class="cp-hint">· ' + gbPlural(d.asistencia.ultimos30dias, 'visita', 'visitas') + ' en 30 días</span>'
         : '<span class="cp-hint">Sin visitas registradas</span>'],
-      ['Miembro desde', gbDate(m.fechaRegistro) || '—']
+      ['Miembro desde', gbDate(m.fechaRegistro) || '—'],
+      d.ranking ? ['Ranking de asistencia', d.ranking.asistencia.posicion
+        ? '<b>#' + d.ranking.asistencia.posicion + '</b> de ' + d.ranking.asistencia.total + ' <span class="cp-hint">· ' +
+          gbPlural(d.ranking.asistencia.dias, 'día', 'días') + ' en ' + cpEsc(d.ranking.asistencia.mes) + '</span>'
+        : '<span class="cp-hint">Sin asistencia en ' + cpEsc(d.ranking.asistencia.mes) + '</span>'] : null
     ].filter(Boolean);
 
     var actions =
@@ -246,10 +259,23 @@
       '<div class="cp-gb-section"><div class="cp-gb-section-head"><h3>Datos</h3></div><dl class="cp-gb-kv">' +
         kv.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>' +
         (m.notas ? '<p class="cp-hint" style="margin-top:10px">Notas: ' + cpEsc(m.notas) + '</p>' : '') + '</div>' +
-      paymentsHtml + measureHtml + evalHtml + footer;
+      gbFichaRetos(d.ranking) + paymentsHtml + measureHtml + evalHtml + footer;
+  }
+
+  /** Posición del miembro en cada reto en el que participa. */
+  function gbFichaRetos(r) {
+    if (!r || !r.retos.length) return '';
+    return '<div class="cp-gb-section"><div class="cp-gb-section-head"><h3>Retos (' + r.retos.length + ')</h3></div>' +
+      '<ul class="cp-gb-plain">' + r.retos.map(function (x) {
+        return '<li><span><button type="button" class="cp-gb-rank-name" data-open-reto="' + cpEsc(x.retoId) + '">' + cpEsc(x.nombre) + '</button>' +
+          (x.estado === 'Cerrado' ? ' <span class="cp-gb-chip">Cerrado</span>' : '') + '</span>' +
+          '<span><b>#' + x.posicion + '</b> de ' + x.total + ' <span class="cp-hint">· mejor: ' + cpEsc(String(x.valor)) + ' ' + cpEsc(x.unidad) + '</span></span></li>';
+      }).join('') + '</ul></div>';
   }
 
   function gbFichaClick(e) {
+    var reto = e.target.closest('[data-open-reto]');
+    if (reto && typeof gbOpenChallenge === 'function') { gbOpenChallenge(reto.getAttribute('data-open-reto')); return; }
     var btn = e.target.closest('[data-act]');
     if (!btn || !GBM.open || !GBM.open.data) return;
     var d = GBM.open.data, m = d.member, id = btn.getAttribute('data-id');
@@ -335,10 +361,14 @@
 
   // ---------- Formulario: miembro ----------
 
-  function gbMemberForm(member) {
-    var isNew = !member;
+  function gbMemberForm(member, opts) {
+    opts = opts || {};
+    var isNew = !member || !member.memberId;
     var admin = gbIsAdmin();
-    var m = member || { nombres: '', apellidos: '', dpi: '', fechaNacimiento: '', telefono: '', correo: '', genero: '', mensualidad: '', diaPago: new Date().getDate(), estado: 'Activo', notas: '' };
+    var m = Object.assign({
+      nombres: '', apellidos: '', dpi: '', fechaNacimiento: '', telefono: '', correo: '',
+      genero: '', mensualidad: '', diaPago: new Date().getDate(), estado: 'Activo', notas: ''
+    }, member || {});
     var dpiField = (!isNew && !admin)
       ? gbField({ name: 'dpiVista', label: 'DPI', value: m.dpiMasked, attrs: 'disabled', hint: 'Solo un administrador puede ver o cambiar el DPI.' })
       : gbField({ name: 'dpi', label: 'DPI', value: m.dpi, attrs: 'inputmode="numeric" maxlength="13" autocomplete="off"', hint: '13 dígitos, sin guiones. Si es menor de 18 años puedes dejarlo vacío.' });
@@ -358,7 +388,7 @@
     '</div>';
 
     gbModal({
-      title: isNew ? 'Nuevo miembro' : 'Editar datos', body: body,
+      title: opts.title || (isNew ? 'Nuevo miembro' : 'Editar datos'), body: body,
       foot: [
         { label: 'Cancelar', onClick: function (h) { h.close(); } },
         { label: isNew ? 'Registrar miembro' : 'Guardar cambios', kind: 'primary', onClick: function (h) {
@@ -372,7 +402,8 @@
             h.close();
             cpToast(r.created ? 'Miembro registrado.' : 'Cambios guardados.', 'ok');
             gbMembersSearch();
-            if (r.created) gbOpenMember(r.member.memberId); else if (GBM.open) gbReloadFicha();
+            if (opts.onSaved) opts.onSaved(r.member);
+            if (r.created) gbOpenMember(r.member.memberId, r.member.nombre); else if (GBM.open) gbReloadFicha();
           }, { fail: function (msg) { h.busy(false); cpToast(msg, 'error'); } });
         } }
       ]
@@ -386,7 +417,7 @@
         if (r.needsCascade) {
           var c = r.counts;
           gbConfirm('Tiene historial: ' + c.pagos + ' pagos, ' + c.medidas + ' medidas, ' + c.evaluaciones + ' evaluaciones, ' + c.asistencia +
-            ' asistencias y ' + c.mensajes + ' mensajes. ¿Borrar al miembro Y todo su historial? No se puede deshacer.',
+            ' asistencias, ' + c.mensajes + ' mensajes y ' + (c.retos || 0) + ' puntajes de retos. ¿Borrar al miembro Y todo su historial? No se puede deshacer.',
             { title: 'Borrar también el historial', danger: true, okLabel: 'Borrar todo' }, function () {
             gbCall('members.delete', [m.memberId, true], function () { gbAfterDelete(); });
           });

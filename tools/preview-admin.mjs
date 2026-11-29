@@ -35,7 +35,7 @@ let lagMs = 0;            // retraso artificial de las respuestas (para ver cóm
 
 const SERVER_FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'DemoData.gs',
   'Measurements.gs', 'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs',
-  'Progress.gs', 'Migration.gs', 'Modules.gs'];
+  'Progress.gs', 'Rankings.gs', 'Finances.gs', 'Migration.gs', 'Modules.gs'];
 
 // Funciones del panel del sitio web (ConfigPanelService.gs): aquí solo se simulan.
 const SITE_STUBS = `
@@ -60,6 +60,7 @@ function buildBackend() {
   sheets['EjerciciosEvaluacion'].data.push(...ctx.gbExerciseSeed_());
   sheets['Plantillas'].data.push(...ctx.gbTemplateSeed_());
   sheets['ConfigGym'].data.push(...ctx.gbConfigSeed_());
+  sheets['Productos'].data.push(...ctx.gbProductSeed_());
   return { g, ctx, sheets };
 }
 

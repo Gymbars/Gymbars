@@ -1,4 +1,10 @@
 <div class="cp-toolbar">
+  <div class="cp-gb-searchbox cp-gb-search" role="search">
+    <svg class="cp-gb-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+    <input type="search" id="gb-ms-q" placeholder="Buscar por nombre, ID, teléfono, correo o texto" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="Buscar mensajes" data-no-dirty>
+    <button type="button" class="cp-gb-search-clear" id="gb-ms-q-clear" aria-label="Borrar búsqueda" hidden>&times;</button>
+    <button type="button" class="cp-gb-search-btn" id="gb-ms-q-btn">Buscar</button>
+  </div>
   <select id="gb-ms-estado" class="cp-gb-select" data-no-dirty aria-label="Estado del mensaje">
     <option value="Pendiente">Pendientes</option>
     <option value="Enviado">Enviados</option>
@@ -28,7 +34,7 @@
   // WhatsApp no tiene costo: cada mensaje queda listo con su texto y enlace; la persona
   // del gimnasio toca «Abrir WhatsApp», envía y marca «Ya lo envié». Los correos salen solos.
 
-  var GBMS = { seq: 0 };
+  var GBMS = { seq: 0, query: '', items: [], total: 0, counts: { Pendiente: 0, Enviado: 0, Error: 0, Descartado: 0 }, loadedWithQuery: false };
 
   (function fillTypes() {
     var sel = document.getElementById('gb-ms-tipo');
@@ -39,34 +45,80 @@
 
   function gbShowMessages() { gbLoadMessages(); }
 
+  function gbIndexMessage_(m) {
+    m._h = gbNorm([m.mensajeId, m.memberId, m.nombre, m.para, m.asunto, m.texto, GB_TIPOS[m.tipo] || m.tipo, m.tipo].join(' '));
+    return m;
+  }
+
+  function gbFilterMessages_(items, query) {
+    var words = gbNorm(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return items || [];
+    return (items || []).filter(function (m) {
+      for (var i = 0; i < words.length; i++) if (m._h.indexOf(words[i]) === -1) return false;
+      return true;
+    });
+  }
+
+  function gbRenderMessages() {
+    var list = document.getElementById('gb-ms-list');
+    var estado = document.getElementById('gb-ms-estado').value;
+    var q = GBMS.query.trim();
+    var c = GBMS.counts;
+    var items = gbFilterMessages_(GBMS.items, q);
+
+    document.getElementById('gb-ms-summary').innerHTML =
+      (q ? '<span><b>' + items.length + '</b> ' + (items.length === 1 ? 'resultado' : 'resultados') + '</span>' : '') +
+      '<span><b>' + c.Pendiente + '</b> pendientes</span><span><b>' + c.Enviado + '</b> enviados</span>' +
+      (c.Error ? '<span class="cp-gb-chip is-bad">' + c.Error + ' con error</span>' : '') +
+      (!q && GBMS.total > items.length ? '<span>Mostrando ' + items.length + ' de ' + GBMS.total + '</span>' : '');
+
+    if (!items.length) {
+      if (q) {
+        list.innerHTML = '<div class="cp-empty"><strong>Sin resultados</strong>' +
+          '<p>Prueba con otra búsqueda o cambia los filtros (por ejemplo a «Todos»).</p></div>';
+      } else {
+        list.innerHTML = '<div class="cp-empty"><strong>' + (estado === 'Pendiente' ? 'No hay mensajes pendientes' : 'No hay mensajes') + '</strong>' +
+          '<p>' + (estado === 'Pendiente'
+            ? 'Cuando registres un pago o prepares un reporte, el mensaje aparecerá aquí listo para enviar.'
+            : 'Cambia los filtros para ver otros mensajes.') + '</p></div>';
+      }
+      return;
+    }
+    list.innerHTML = items.map(function (m) { return gbMessageCard(m); }).join('');
+  }
+
   function gbLoadMessages() {
     var seq = ++GBMS.seq;
-    var list = document.getElementById('gb-ms-list');
+    var q = GBMS.query.trim();
     var filters = {
       estado: document.getElementById('gb-ms-estado').value,
       tipo: document.getElementById('gb-ms-tipo').value,
       canal: document.getElementById('gb-ms-canal').value,
+      query: q,
       limit: 200
     };
     gbCall('messages.list', [filters], function (r) {
       if (seq !== GBMS.seq) return;
+      GBMS.items = (r.items || []).map(gbIndexMessage_);
+      GBMS.total = r.total || 0;
+      GBMS.counts = r.counts || GBMS.counts;
+      GBMS.loadedWithQuery = !!q;
       gbUpdateMessageBadge(r.counts.Pendiente);
-      var c = r.counts;
-      document.getElementById('gb-ms-summary').innerHTML =
-        '<span><b>' + c.Pendiente + '</b> pendientes</span><span><b>' + c.Enviado + '</b> enviados</span>' +
-        (c.Error ? '<span class="cp-gb-chip is-bad">' + c.Error + ' con error</span>' : '') +
-        (r.total > r.items.length ? '<span>Mostrando ' + r.items.length + ' de ' + r.total + '</span>' : '');
-
-      if (!r.items.length) {
-        list.innerHTML = '<div class="cp-empty"><strong>' + (filters.estado === 'Pendiente' ? 'No hay mensajes pendientes' : 'No hay mensajes') + '</strong>' +
-          '<p>' + (filters.estado === 'Pendiente'
-            ? 'Cuando registres un pago o prepares un reporte, el mensaje aparecerá aquí listo para enviar.'
-            : 'Cambia los filtros para ver otros mensajes.') + '</p></div>';
-        return;
-      }
-      list.innerHTML = r.items.map(function (m) { return gbMessageCard(m); }).join('');
+      gbRenderMessages();
     });
   }
+
+  var gbServerSearchMessages = gbDebounce(function () { gbLoadMessages(); }, 300);
+
+  gbBindSearchBox('gb-ms-q',
+    function (text) {
+      GBMS.query = text;
+      gbRenderMessages();
+      if (!text.trim() && GBMS.loadedWithQuery) gbLoadMessages();
+      else if (GBMS.loadedWithQuery || GBMS.total > GBMS.items.length) gbServerSearchMessages();
+    },
+    function () { gbLoadMessages(); },
+    function () { gbLoadMessages(); });
 
   // Al enviar o descartar, la tarjeta sale al instante (sin esperar la recarga) y la lista se actualiza por detrás.
   gbBindMessageCards(document.getElementById('gb-ms-list'), function (updated, act, id) {

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { loadGas, memSheet } from './gas-sandbox.mjs';
 
 const FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'Measurements.gs',
-  'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
+  'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Rankings.gs', 'Finances.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
 const ADMIN = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const COACH = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const BASE = 'https://script.google.com/macros/s/TEST/exec';
@@ -151,15 +151,24 @@ test('mensajes: reportes sin datos fallan con mensaje claro', () => {
   assert.throws(() => h.admin('messages.queue', { type: 'hackeo', memberId: m.MemberID }), /Tipo de mensaje no válido/);
 });
 
-test('bandeja: listar con filtros y contadores, marcar enviado y descartar', () => {
+test('bandeja: listar con filtros, búsqueda y contadores, marcar enviado y descartar', () => {
   const h = env();
-  const a = h.addMember(), b = h.addMember();
+  const a = h.addMember({ Nombres: 'María José', Apellidos: 'Pérez', Telefono: '47991111' });
+  const b = h.addMember({ Nombres: 'Luis', Apellidos: 'Álvarez', Telefono: '47992222' });
   h.ctx.gbQueueMessage_({ type: 'carnet', memberId: a.MemberID });
   h.ctx.gbQueueMessage_({ type: 'carnet', memberId: b.MemberID });
   const list = h.plain(h.coach('messages.list'));
   assert.equal(list.total, 2);
   assert.equal(list.counts.Pendiente, 2);
-  assert.ok(list.items[0].nombre.startsWith('Ana'));
+  assert.ok(list.items.some(i => i.nombre.startsWith('María')));
+
+  // Búsqueda por nombre (sin tildes), teléfono o ID sin perder los contadores globales
+  const byName = h.plain(h.coach('messages.list', { query: 'maria perez' }));
+  assert.equal(byName.total, 1);
+  assert.equal(byName.items[0].memberId, a.MemberID);
+  assert.equal(byName.counts.Pendiente, 2);
+  assert.equal(h.plain(h.coach('messages.list', { query: '47992222' })).items[0].memberId, b.MemberID);
+  assert.equal(h.plain(h.coach('messages.list', { query: 'inexistente' })).total, 0);
 
   const id = list.items[0].mensajeId;
   const sent = h.plain(h.coach('messages.markSent', id));
@@ -591,6 +600,23 @@ test('asistencia manual, lista de hoy e historial; el entrenador puede usarlos',
   assert.throws(() => h.coach('attendance.setStart', '2026-01-01'), /PERM:/);
   assert.equal(h.plain(h.admin('attendance.setStart', '2026-01-01')).desde, '2026-01-01');
   assert.throws(() => h.admin('attendance.setStart', 'mañana'), /no válida/);
+
+  // Visitantes por día: directorio sin duplicados, sin montos y excluyendo a quienes ya se hicieron miembros
+  h.coach('dropins.register', { nombre: 'Carlos Día', telefono: '55112233' });
+  h.coach('dropins.register', { nombre: 'Carlos Día Pérez', telefono: '55112233' });
+  h.coach('dropins.register', { nombre: 'Elena Paso', telefono: '' });
+  const people = h.plain(h.coach('dropins.people'));
+  assert.equal(people.items.length, 2);
+  const carlos = people.items.find(p => p.telefono === '55112233');
+  assert.equal(carlos.visitas, 2);
+  assert.equal(carlos.visitasMes, 2);
+  assert.ok(!/monto/i.test(JSON.stringify(people)), 'sin montos en el directorio');
+
+  // Al inscribirlo como miembro sale del buscador de visitantes no miembros
+  h.addMember({ Nombres: 'Carlos', Apellidos: 'Día Pérez', Telefono: '55112233' });
+  const afterConvert = h.plain(h.coach('dropins.people'));
+  assert.equal(afterConvert.items.length, 1);
+  assert.equal(afterConvert.items[0].nombre, 'Elena Paso');
 });
 
 
@@ -707,6 +733,9 @@ test('progreso: la inactividad solo aparece con control de asistencia y la asist
   h.ctx.gbAppend_('attendance', { MemberID: a.MemberID, FechaHora: addDays(today(), 0), Fecha: today(), Origen: 'QR' });
   h.ctx.gbAppend_('attendance', { MemberID: a.MemberID, FechaHora: addDays(today(), -9), Fecha: addDays(today(), -9), Origen: 'QR' });
   h.ctx.gbAppend_('attendance', { MemberID: b.MemberID, FechaHora: addDays(today(), -9), Fecha: addDays(today(), -9), Origen: 'QR' });
+  h.ctx.gbAppend_('dropins', { Fecha: today(), FechaHora: addDays(today(), 0), Nombre: 'Carlos Día', Telefono: '55112233', Monto: 10 });
+  h.ctx.gbAppend_('dropins', { Fecha: today(), FechaHora: addDays(today(), 0), Nombre: 'Carlos Día', Telefono: '55112233', Monto: 10 });
+  h.ctx.gbAppend_('dropins', { Fecha: addDays(today(), -9), FechaHora: addDays(today(), -9), Nombre: 'Elena Paso', Telefono: '', Monto: 10 });
 
   const o = h.plain(h.admin('progress.overview'));
   assert.equal(o.controlAsistencia, true);
@@ -715,7 +744,10 @@ test('progreso: la inactividad solo aparece con control de asistencia y la asist
   assert.equal(o.hoy.personas, 1);
   assert.equal(o.semanas.length, 8);
   assert.equal(o.semanas.reduce((s, w) => s + w.visitas, 0), 3);
+  assert.equal(o.semanas.reduce((s, w) => s + w.visitantes, 0), 3, 'visitantes por día separados por semana');
   assert.equal(o.semanas[7].visitas >= 1, true, 'la visita de hoy cae en la última semana');
+  assert.equal(o.semanas[7].visitantes, 2);
+  assert.equal(o.semanas[7].visitantesPersonas, 1, 'mismo teléfono cuenta como 1 persona');
   assert.ok(o.semanas.every((w, i, arr) => i === 0 || w.desde > arr[i - 1].desde), 'semanas en orden');
 
   // quien no ha venido desde que empezó el control (hace 25 días) sí aparece
@@ -979,4 +1011,56 @@ test('seguimiento: apagado no archiva nada, un miembro nuevo sin movimientos cue
   assert.equal(h.plain(h.admin('config.get')).reglas.seguimiento_dias.max, 730);
   assert.throws(() => h.admin('config.set', 'seguimiento_dias', '99999'), /no válido/);
   assert.equal(h.plain(h.admin('config.set', 'seguimiento_dias', '45')).ok, true);
+});
+
+test('finanzas y productos: agua Q3 / 2xQ5, snacks Q10 y Q15, stock opcional, gastos y acceso Admin + Coach', () => {
+  const h = env();
+  const m = h.addMember({ Nombres: 'Ana', Apellidos: 'López' });
+  h.admin('payments.register', { memberId: m.MemberID, monto: 150, fecha: ymd(today()) });
+  h.coach('dropins.register', { nombre: 'Visitante', telefono: '55110000' }); // Q10
+
+  // Siembra automática de los productos iniciales del gimnasio; Coach tiene acceso completo
+  const init = h.plain(h.coach('products.list'));
+  assert.equal(init.items.length, 3);
+  const water = init.items.find(p => p.precio === 3);
+  assert.equal(water.promoCantidad, 2);
+  assert.equal(water.promoPrecio, 5);
+  assert.equal(water.stock, '');
+
+  // Promoción automática por volumen: 1 = Q3, 2 = Q5, 3 = Q8
+  assert.equal(h.plain(h.coach('sales.register', { productoId: water.productoId, cantidad: 1 })).venta.total, 3);
+  assert.equal(h.plain(h.coach('sales.register', { productoId: water.productoId, cantidad: 2 })).venta.total, 5);
+  assert.equal(h.plain(h.coach('sales.register', { productoId: water.productoId, cantidad: 3 })).venta.total, 8);
+
+  // Crear un producto con stock opcional: descuenta al vender, bloquea al agotarse y restaura al anular
+  const created = h.plain(h.coach('products.save', { nombre: 'Barra proteica', precio: 12, stock: 2 }));
+  assert.equal(created.ok, true);
+  assert.equal(created.producto.stock, 2);
+  const sale = h.plain(h.coach('sales.register', { productoId: created.producto.productoId, cantidad: 2 }));
+  assert.equal(sale.ok, true);
+  assert.equal(sale.venta.total, 24);
+  assert.equal(sale.producto.stock, 0);
+  const out = h.plain(h.coach('sales.register', { productoId: created.producto.productoId, cantidad: 1 }));
+  assert.equal(out.ok, false);
+  assert.match(out.message, /stock/i);
+  h.coach('sales.remove', sale.venta.ventaId);
+  assert.equal(h.plain(h.coach('products.list')).items.find(p => p.productoId === created.producto.productoId).stock, 2);
+
+  // Validación de promociones mal configuradas (2 x Q7 cuando c/u vale Q3)
+  assert.equal(h.plain(h.coach('products.save', { nombre: 'Mal', precio: 3, promoCantidad: 2, promoPrecio: 6 })).ok, false);
+
+  // Gastos y ganancia neta
+  const exp = h.plain(h.coach('expenses.register', { concepto: 'Pacas de agua', categoria: 'Productos', monto: 20 }));
+  assert.equal(exp.ok, true);
+
+  const ov = h.plain(h.coach('finances.overview', { periodo: 'mes' }));
+  // Ingresos: 150 (mensualidad) + 10 (visitante) + (3 + 5 + 8 = 16 de agua) = 176; Gastos: 20; Neto: 156
+  assert.equal(ov.ingresos.mensualidades.monto, 150);
+  assert.equal(ov.ingresos.visitantes.monto, 10);
+  assert.equal(ov.ingresos.productos.monto, 16);
+  assert.equal(ov.ingresos.productos.unidades, 6);
+  assert.equal(ov.ingresos.total, 176);
+  assert.equal(ov.gastos.monto, 20);
+  assert.equal(ov.neto, 156);
+  assert.equal(ov.hoy.neto, 156);
 });

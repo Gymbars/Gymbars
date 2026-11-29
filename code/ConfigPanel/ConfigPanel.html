@@ -87,9 +87,17 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           <span>Asistencia</span><i class="cp-dot" aria-hidden="true"></i>
         </button>
+        <button type="button" class="cp-nav-item" data-tab="retos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>
+          <span>Retos</span><i class="cp-dot" aria-hidden="true"></i>
+        </button>
         <button type="button" class="cp-nav-item" data-tab="mensajes">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           <span>Mensajes</span><i class="cp-dot" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="cp-nav-item" data-tab="finanzas">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          <span>Finanzas</span><i class="cp-dot" aria-hidden="true"></i>
         </button>
         <button type="button" class="cp-nav-item" data-tab="ajustes" data-role="admin">
           <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
@@ -175,8 +183,14 @@
         <section class="cp-pane" id="pane-asistencia">
           <?!= include('ConfigPanel/TabAsistencia/TabAsistencia') ?>
         </section>
+        <section class="cp-pane" id="pane-retos">
+          <?!= include('ConfigPanel/TabRetos/TabRetos') ?>
+        </section>
         <section class="cp-pane" id="pane-mensajes">
           <?!= include('ConfigPanel/TabMensajes/TabMensajes') ?>
+        </section>
+        <section class="cp-pane" id="pane-finanzas">
+          <?!= include('ConfigPanel/TabFinanzas/TabFinanzas') ?>
         </section>
         <section class="cp-pane" id="pane-ajustes">
           <?!= include('ConfigPanel/TabAjustes/TabAjustes') ?>
@@ -246,7 +260,7 @@
     var CP_TABS = {
       progreso: {
         title: 'Progreso',
-        subtitle: 'A quién atender hoy, cuánta gente viene y cómo está la cartera de miembros.',
+        subtitle: 'A quién atender hoy, quién va ganando en asistencia y retos, y cómo está la cartera de miembros.',
         save: '', onShow: 'gbShowProgress'
       },
       miembros: {
@@ -259,10 +273,20 @@
         subtitle: 'Quién vino hoy. También puedes registrar una asistencia a mano.',
         save: '', onShow: 'gbShowAttendance'
       },
+      retos: {
+        title: 'Retos',
+        subtitle: 'Crea retos (dominadas, plancha…), registra puntajes y mira quién va ganando.',
+        save: '', onShow: 'gbShowChallenges'
+      },
       mensajes: {
         title: 'Mensajes',
         subtitle: 'Boletas, reportes y recordatorios listos para enviar. WhatsApp se envía con un toque.',
         save: '', onShow: 'gbShowMessages'
+      },
+      finanzas: {
+        title: 'Finanzas',
+        subtitle: 'Ingresos por mensualidades, visitantes y productos, control de gastos y ganancia neta.',
+        save: '', onShow: 'gbShowFinances'
       },
       ajustes: {
         title: 'Ajustes',
