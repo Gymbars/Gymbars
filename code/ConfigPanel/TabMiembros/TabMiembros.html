@@ -120,6 +120,24 @@
     }).join('') + '</div>' +
     (result.items.length > shown.length
       ? '<p class="cp-hint" style="margin-top:8px">Mostrando ' + shown.length + ' de ' + result.items.length + '. Escribe más para afinar la búsqueda.</p>' : '');
+    if (gbIsAdmin()) gbPickRows(list, {
+      id: 'miembros', items: shown, rows: list.querySelectorAll('.cp-gb-row'),
+      key: function (m) { return m.memberId; }, name: function (m) { return m.nombre; },
+      options: [['Activo', 'Activar'], ['Inactivo', 'Marcar inactivos'], ['Suspendido', 'Suspender']].map(function (o) {
+        return {
+          label: o[1], fits: function (m) { return m.estado !== o[0]; },
+          ask: function (n) { return '¿Cambiar a «' + o[0] + '» ' + gbPlural(n, 'miembro', 'miembros') + '? Su historial se conserva.'; },
+          run: function (items, listo) {
+            gbCall('members.bulkStatus', [items.map(function (m) { return m.memberId; }), o[0]], function (r) {
+              listo();
+              cpToast(gbPlural(r.cambiados, 'miembro actualizado', 'miembros actualizados') + '.', 'ok');
+              gbInvalidateViews();
+              gbMembersSearch();
+            });
+          }
+        };
+      })
+    });
   }
 
   gbBindSearchBox('gb-m-q',

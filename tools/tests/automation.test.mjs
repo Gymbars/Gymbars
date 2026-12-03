@@ -1099,3 +1099,47 @@ test('rendimiento: settings.overview, config.setMany, countsOnly y caché por ej
   const search = h.plain(h.admin('members.search', '', { estado: 'Inactivo' }));
   assert.equal(search.total, 2);
 });
+
+test('opciones por lote: mensajes, productos y movimientos cambian solo lo seleccionado', () => {
+  const h = env();
+  const m = h.addMember({ Correo: 'a@b.co' });
+  ['2026-11-05', '2026-10-05'].forEach(f => h.ctx.gbQueueMessage_({ type: 'boleta', memberId: m.MemberID, paymentId: h.addPayment(m.MemberID, f).PagoID }));
+  const all = () => h.plain(h.ctx.gbList_('messages'));
+  const ids = canal => all().filter(x => x.Canal === canal).map(x => x.MensajeID);
+  const estado = id => all().find(x => x.MensajeID === id).Estado;
+  const wa = ids('WhatsApp'), mail = ids('Email');
+
+  // «Enviado» nunca marca un correo, y lo no seleccionado queda igual
+  assert.equal(h.plain(h.coach('messages.bulkStatus', [wa[0], mail[0]], 'Enviado')).cambiados, 1);
+  assert.equal(estado(wa[0]), 'Enviado');
+  assert.equal(estado(mail[0]), 'Pendiente');
+  assert.equal(estado(wa[1]), 'Pendiente');
+  assert.equal(all().find(x => x.MensajeID === wa[0]).EnviadoPor, 'coach@gym.test');
+  // Un mensaje ya enviado no se descarta
+  assert.equal(h.plain(h.admin('messages.bulkStatus', [wa[0], wa[1]], 'Descartado')).cambiados, 1);
+  assert.equal(estado(wa[0]), 'Enviado');
+  assert.throws(() => h.admin('messages.bulkStatus', [wa[0]], 'Pendiente'), /no válido/);
+
+  const items = () => h.plain(h.coach('products.list')).items;
+  const [a, b, c] = items().map(p => p.productoId);
+  assert.equal(h.plain(h.coach('products.bulkStatus', [a, b], false)).cambiados, 2);
+  assert.equal(items().find(p => p.productoId === a).activo, false);
+  assert.equal(items().find(p => p.productoId === c).activo, true);
+
+  const p = h.plain(h.coach('products.save', { nombre: 'Barra', precio: 12, stock: 2 })).producto;
+  const sale = h.plain(h.coach('sales.register', { productoId: p.productoId, cantidad: 2 })).venta.ventaId;
+  const r = h.plain(h.coach('finances.bulkRemove', [{ tipo: 'venta', id: sale }, { tipo: 'mensualidad', id: 'x' }, { tipo: 'gasto', id: 'no' }]));
+  assert.deepEqual([r.cambiados, r.omitidos], [1, 2]);
+  assert.equal(items().find(x => x.productoId === p.productoId).stock, 2, 'el stock vuelve');
+  assert.throws(() => h.coach('members.bulkStatus', [m.MemberID], 'Inactivo'));
+});
+
+test('ninguna página usa confirm(), alert() ni prompt(): Google los bloquea en páginas incrustadas', async () => {
+  const fs = await import('node:fs');
+  const dir = new URL('../../code/', import.meta.url);
+  fs.readdirSync(dir, { recursive: true }).map(String).filter(f => f.endsWith('.html')).forEach(f => {
+    const src = fs.readFileSync(new URL(f, dir), 'utf8');
+    assert.ok(src.trim().length > 100, f + ' está vacío');
+    assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /(?<![\w.$])(?:window\.)?(?:confirm|alert|prompt)\(/, f);
+  });
+});

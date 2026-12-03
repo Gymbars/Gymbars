@@ -331,6 +331,31 @@ function gbMessageMarkSent_(mensajeId) {
   return { ok: true, mensaje: gbMessageView_(updated) };
 }
 
+/**
+ * Marca como enviados o descarta varios mensajes a la vez. Solo cambia los que siguen abiertos
+ * (Pendiente o Error); «Enviado» es solo para WhatsApp, porque los correos salen solos.
+ */
+function gbMessagesBulkStatus_(ids, estado) {
+  if (['Enviado', 'Descartado'].indexOf(estado) === -1) throw new Error('Estado no válido.');
+  if (!Array.isArray(ids) || !ids.length) throw new Error('No hay mensajes seleccionados.');
+  if (ids.length > 200) throw new Error('Demasiados mensajes a la vez.');
+  return gbWithLock_(function () {
+    var wanted = {};
+    ids.forEach(function (id) { wanted[String(id)] = true; });
+    var open = gbList_('messages', function (m) {
+      return wanted[String(m.MensajeID)] && (m.Estado === 'Pendiente' || m.Estado === 'Error') && (estado !== 'Enviado' || m.Canal === 'WhatsApp');
+    }).map(function (m) { return m.MensajeID; });
+    if (!open.length) return { ok: true, cambiados: 0 };
+    if (estado === 'Enviado') {
+      gbBatchUpdateField_('messages', open, 'EnviadoPor', gbCtx_().email);
+      gbBatchUpdateField_('messages', open, 'EnviadoEn', new Date());
+    }
+    var changed = gbBatchUpdateField_('messages', open, 'Estado', estado);
+    log_('mensajes', 'OK', { estadoMasivo: estado, cambiados: changed, por: gbCtx_().email });
+    return { ok: true, cambiados: changed };
+  });
+}
+
 function gbMessageDiscard_(mensajeId) {
   var msg = gbFind_('messages', 'MensajeID', mensajeId);
   if (!msg) throw new Error('No se encontró el mensaje.');

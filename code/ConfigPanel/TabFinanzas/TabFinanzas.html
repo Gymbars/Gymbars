@@ -215,7 +215,25 @@
         '<div class="cp-gb-cell-end">' + actions + '</div>' +
       '</div>';
     }).join('') + '</div>';
-    gbListTools(box, { id: 'productos', rows: box.firstChild.children, search: 'Buscar producto', cols: [
+    var productOption = function (activo, label) {
+      return {
+        label: label, fits: function (p) { return !!p.activo !== activo; },
+        ask: function (n) { return '¿' + label + ' ' + gbPlural(n, 'producto', 'productos') + '?'; },
+        run: function (items, listo) {
+          gbCall('products.bulkStatus', [items.map(function (p) { return p.productoId; }), activo], function (r) {
+            listo();
+            cpToast(gbPlural(r.cambiados, 'producto actualizado', 'productos actualizados') + '.', 'ok');
+            gbLoadFinances(true);
+          });
+        }
+      };
+    };
+    var picks = gbPickRows(box, {
+      id: 'productos', items: shown, rows: box.querySelectorAll('.cp-gb-prod-row'),
+      key: function (p) { return p.productoId; }, name: function (p) { return p.nombre; },
+      options: [productOption(true, 'Activar'), productOption(false, 'Desactivar')]
+    });
+    gbListTools(box, { id: 'productos', rows: box.querySelectorAll('.cp-gb-pick'), onApply: picks.paint, search: 'Buscar producto', cols: [
       gbCol(shown, 'Nombre', function (p) { return p.nombre; }), gbCol(shown, 'Precio', function (p) { return p.precio; }),
       gbCol(shown, 'Stock', function (p) { return p.stock; }), gbCol(shown, 'Vendidos', function (p) { return p.vendidosPeriodo || 0; }),
       gbCol(shown, 'Existencias', function (p) { return p.stock === '' || p.stock === null ? 'Sin límite' : p.stock <= 0 ? 'Agotado' : p.stock <= 5 ? 'Poco stock' : 'Con stock'; }, { filter: true, sort: false }),
@@ -316,6 +334,24 @@
         '</div>' +
       '</div>';
     }).join('') + '</div>';
+    var removable = items.filter(function (m) { return m.canDelete; });
+    if (removable.length) gbPickRows(list, {
+      id: 'movimientos', items: removable, max: 50,
+      rows: Array.prototype.filter.call(list.querySelectorAll('.cp-gb-mov-row'), function (_, i) { return items[i].canDelete; }),
+      key: function (m) { return m.tipo + ':' + m.id; },
+      name: function (m) { return gbDate(m.fecha) + ' · ' + m.concepto + ' · ' + gbMoney(m.monto); },
+      options: [{
+        label: 'Anular', danger: true,
+        ask: function (n) { return '¿Anular ' + gbPlural(n, 'movimiento', 'movimientos') + '? No se puede deshacer. Las unidades vendidas vuelven al inventario si el producto controla stock.'; },
+        run: function (sel, listo) {
+          gbCall('finances.bulkRemove', [sel.map(function (m) { return { tipo: m.tipo, id: m.id }; })], function (r) {
+            listo();
+            cpToast(gbPlural(r.cambiados, 'movimiento anulado', 'movimientos anulados') + (r.omitidos ? ', ' + gbPlural(r.omitidos, 'omitido', 'omitidos') : '') + '.', 'ok');
+            gbLoadFinances(true);
+          });
+        }
+      }]
+    });
   }
 
   function gbProductById_(id) {

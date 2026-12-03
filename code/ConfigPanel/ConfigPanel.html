@@ -495,7 +495,7 @@
 
     function cpDoGoogleLogin() {
       if (!CP_GOOGLE_AUTH_URL) {
-        alert('El inicio de sesión con Google no está configurado en el servidor.');
+        cpSetGateError('El inicio de sesión con Google no está configurado en el servidor.');
         return;
       }
 
@@ -518,7 +518,7 @@
       } catch (e) { popup = null; }
 
       if (!popup) {
-        alert('Por favor permite las ventanas emergentes en tu navegador para continuar con Google.');
+        cpSetGateError('Por favor permite las ventanas emergentes en tu navegador para continuar con Google.');
         return;
       }
 
@@ -768,11 +768,13 @@
       if (CP_TABS[tab].role === 'admin' && CP.role !== 'Admin') return;
       if (!force && tab !== CP.tab && CP.dirty[CP.tab]) {
         var current = CP_TABS[CP.tab].title;
-        if (!window.confirm('Tienes cambios sin guardar en «' + current + '». ¿Salir de todos modos?')) {
-          return;
-        }
-        CP.dirty[CP.tab] = false;
-        cpRefreshDirtyUi();
+        gbAsk('Tienes cambios sin guardar en «' + current + '». ¿Salir de todos modos?', 'Salir sin guardar').then(function (yes) {
+          if (!yes) return;
+          CP.dirty[CP.tab] = false;
+          cpRefreshDirtyUi();
+          cpSwitchTab(tab);
+        });
+        return;
       }
 
       CP.tab = tab;

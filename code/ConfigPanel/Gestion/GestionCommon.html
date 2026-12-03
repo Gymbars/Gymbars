@@ -309,6 +309,7 @@
       (opts.heads || []).forEach(function (th, i) {
         if (opts.cols[i] && opts.cols[i].sort !== false) th.setAttribute('aria-sort', st.col !== i ? 'none' : (st.dir === 1 ? 'ascending' : 'descending'));
       });
+      if (opts.onApply) opts.onApply();
     }
     apply();
   }
@@ -331,6 +332,82 @@
         };
       })
     });
+  }
+
+  GB.picks = {};      // lo seleccionado en cada lista, por id
+
+  /**
+   * Casillas para elegir varias filas y aplicarles una opción a todas.
+   * opts: { id, items, rows: [elementos, en el mismo orden], key(item), name(item), max,
+   *         options: [{ label, danger, fits(item), ask(n), run(items, listo) }] }
+   * Solo actúa sobre lo seleccionado que se ve: lo que se oculta con un filtro deja de estar seleccionado.
+   * Devuelve { paint } para volver a revisar la selección.
+   */
+  function gbPickRows(host, opts) {
+    var items = opts.items, max = opts.max || 200;
+    var keys = items.map(function (item) { return String(opts.key(item)); });
+    var picked = GB.picks[opts.id] = GB.picks[opts.id] || {};
+    var boxes = Array.prototype.slice.call(opts.rows).map(function (row, i) {
+      var wrap = document.createElement('div');
+      wrap.className = 'cp-gb-pick';
+      wrap.innerHTML = '<label><input type="checkbox" data-no-dirty aria-label="Seleccionar ' + cpEsc(opts.name(items[i])) + '"></label>';
+      row.parentNode.insertBefore(wrap, row);
+      wrap.appendChild(row);
+      var box = wrap.querySelector('input');
+      box.addEventListener('change', function () { set(i, box.checked); paint(); });
+      return box;
+    });
+    var bar = document.createElement('div');
+    bar.className = 'cp-gb-pickbar';
+    bar.innerHTML = '<label><input type="checkbox" data-no-dirty> <span role="status"></span></label>' + opts.options.map(function (o, i) {
+      return '<button type="button" class="cp-btn cp-btn--small' + (o.danger ? ' cp-btn--danger' : '') + '" data-pick-opt="' + i + '">' + cpEsc(o.label) + '</button>';
+    }).join('');
+    host.insertBefore(bar, host.firstChild);
+    var all = bar.querySelector('input'), text = bar.querySelector('span');
+
+    function set(i, on) { if (on) picked[keys[i]] = true; else delete picked[keys[i]]; }
+    function visible() { return boxes.map(function (_, i) { return i; }).filter(function (i) { return boxes[i].closest('.cp-gb-pick').style.display !== 'none'; }); }
+    function chosen() { return visible().filter(function (i) { return picked[keys[i]]; }); }
+
+    function paint() {
+      var vis = visible(), ok = {};
+      vis.forEach(function (i) { ok[keys[i]] = true; });
+      Object.keys(picked).forEach(function (k) { if (!ok[k]) delete picked[k]; });
+      boxes.forEach(function (box, i) {
+        box.checked = !!picked[keys[i]];
+        box.closest('.cp-gb-pick').classList.toggle('is-picked', box.checked);
+      });
+      var now = chosen();
+      all.checked = vis.length > 0 && now.length === vis.length;
+      all.indeterminate = now.length > 0 && now.length < vis.length;
+      text.textContent = now.length ? gbPlural(now.length, 'seleccionado', 'seleccionados') : 'Seleccionar todo';
+      bar.classList.toggle('is-on', now.length > 0);
+      Array.prototype.forEach.call(bar.querySelectorAll('[data-pick-opt]'), function (btn) {
+        var o = opts.options[Number(btn.getAttribute('data-pick-opt'))];
+        btn.hidden = !now.some(function (i) { return !o.fits || o.fits(items[i]); });
+      });
+    }
+
+    all.addEventListener('change', function () { var on = all.checked; visible().forEach(function (i) { set(i, on); }); paint(); });
+    bar.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-pick-opt]');
+      if (!btn) return;
+      var o = opts.options[Number(btn.getAttribute('data-pick-opt'))];
+      var sel = chosen().map(function (i) { return items[i]; });
+      var fit = sel.filter(function (item) { return !o.fits || o.fits(item); });
+      if (!fit.length) return;
+      if (fit.length > max) { cpToast('Selecciona como máximo ' + max + '.', 'warn'); return; }
+      var skipped = sel.length - fit.length;
+      gbConfirm(o.ask(fit.length) + (skipped ? ' ' + (skipped === 1 ? 'Se omite 1' : 'Se omiten ' + skipped) + ' porque la opción no aplica.' : ''), {
+        title: o.label, okLabel: o.label, danger: o.danger,
+        html: '<p class="cp-hint" style="margin-top:8px">' + fit.slice(0, 6).map(function (item) { return cpEsc(opts.name(item)); }).join('<br>') +
+          (fit.length > 6 ? '<br>y ' + (fit.length - 6) + ' más' : '') + '</p>'
+      }, function () {
+        o.run(fit, function () { GB.picks[opts.id] = {}; });
+      });
+    });
+    paint();
+    return { paint: paint };
   }
 
   /** Columna para gbListTools a partir de los datos con los que se pintaron las filas. */
@@ -469,6 +546,24 @@
       foot: (opts.hideCancel ? [] : [{ label: 'Cancelar', onClick: function (m) { m.close(); } }]).concat([
         { label: opts.okLabel || 'Aceptar', kind: opts.danger ? 'danger' : 'primary', onClick: function (m) { m.close(); cb(true); } }
       ])
+    });
+  }
+
+  /**
+   * Igual que gbConfirm, pero se usa con await y responde true o false.
+   * Google muestra esta página en un marco que ignora window.confirm() y alert().
+   */
+  function gbAsk(message, okLabel) {
+    return new Promise(function (resolve) {
+      gbModal({
+        title: 'Confirmar', size: 'sm', autofocus: false,
+        body: '<p style="font-size:13.5px;line-height:1.5;white-space:pre-line">' + cpEsc(message) + '</p>',
+        foot: [
+          { label: 'Cancelar', onClick: function (m) { m.close(); } },
+          { label: okLabel || 'Quitar', kind: 'danger', onClick: function (m) { resolve(true); m.close(); } }
+        ],
+        onClose: function () { resolve(false); }
+      });
     });
   }
 

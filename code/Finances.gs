@@ -176,6 +176,36 @@ function gbProductSetStatus_(productoId, activo) {
   return { ok: true, producto: gbProductView_(updated) };
 }
 
+/** Activa o desactiva varios productos a la vez. */
+function gbProductsBulkStatus_(ids, activo) {
+  if (!Array.isArray(ids) || !ids.length) throw new Error('No hay productos seleccionados.');
+  if (ids.length > 200) throw new Error('Demasiados productos a la vez.');
+  var flag = activo === false || activo === 'No' ? 'No' : 'Si';
+  var changed = gbBatchUpdateField_('products', ids, 'Activo', flag);
+  log_('productos', 'OK', { activoMasivo: flag, cambiados: changed, por: gbCtx_().email });
+  return { ok: true, cambiados: changed };
+}
+
+/**
+ * Anula varias ventas y gastos. Usa las mismas reglas que anular uno por uno.
+ * @param {Array<{tipo:string,id:string}>} items
+ */
+function gbFinancesBulkRemove_(items) {
+  if (!Array.isArray(items) || !items.length) throw new Error('No hay movimientos seleccionados.');
+  if (items.length > 50) throw new Error('Demasiados movimientos a la vez.');
+  return gbWithLock_(function () {
+    var done = 0, skipped = 0;
+    items.forEach(function (m) {
+      var isSale = m && m.tipo === 'venta';
+      // Las mensualidades y los visitantes no se anulan desde aquí; los que ya no existen se omiten.
+      if (!m || (!isSale && m.tipo !== 'gasto') || !gbFind_(isSale ? 'sales' : 'expenses', isSale ? 'VentaID' : 'GastoID', m.id)) { skipped++; return; }
+      if (isSale) gbSaleRemove_(m.id); else gbExpenseRemove_(m.id);
+      done++;
+    });
+    return { ok: true, cambiados: done, omitidos: skipped };
+  });
+}
+
 function gbProductDelete_(productoId) {
   if (!gbRemove_('products', productoId)) throw new Error('No se encontró el producto.');
   log_('productos', 'BAJA', { id: productoId, por: gbCtx_().email });

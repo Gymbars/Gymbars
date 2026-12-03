@@ -2249,6 +2249,16 @@
     cursor: pointer;
   }
   .cp-gb-row:first-child { border-top: 0; }
+  .cp-gb-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
+  .cp-gb-pick > label { display: flex; align-items: center; padding: 0 4px 0 14px; min-width: 40px; box-sizing: border-box; cursor: pointer; }
+  .cp-gb-list > .cp-gb-pick + .cp-gb-pick > label { border-top: 1px solid var(--cp-line); }
+  .cp-gb-list > .cp-gb-pick:first-child > .cp-gb-row { border-top: 0; }
+  .cp-gb-pick.is-picked { background: #EEF0FB; }
+  .cp-gb-pick input, .cp-gb-pickbar input { width: 18px; height: 18px; margin: 0; accent-color: var(--cp-navy); cursor: pointer; }
+  .cp-gb-pickbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; padding: 6px 14px; min-height: 44px; box-sizing: border-box; border: 1px solid transparent; border-radius: 8px; }
+  .cp-gb-pickbar.is-on { position: sticky; top: 0; z-index: 4; background: #EEF0FB; border-color: #C5C9EE; }
+  .cp-gb-pickbar > label { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-right: 6px; font-size: 13px; cursor: pointer; }
+  .cp-gb-pickbar [hidden] { display: none; }
   .cp-gb-row:hover { background: var(--cp-surface-soft); }
   .cp-gb-row:focus-visible { outline: 2px solid var(--cp-navy); outline-offset: -2px; }
   .cp-gb-row--static { cursor: default; }

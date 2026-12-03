@@ -116,7 +116,7 @@
 
   // ==================== Eventos ====================
 
-  document.getElementById('cp-car-rows').addEventListener('click', function (event) {
+  document.getElementById('cp-car-rows').addEventListener('click', async function (event) {
     var button = event.target.closest('[data-act]');
     if (!button) return;
     var row = button.closest('.cp-row');
@@ -134,7 +134,7 @@
     }
 
     if (action === 'delete') {
-      if (!window.confirm('¿Quitar esta diapositiva del carrusel?')) return;
+      if (!await gbAsk('¿Quitar esta diapositiva del carrusel?')) return;
       CP.model.carousel.splice(index, 1);
       cpRenderCarousel();
       cpMarkDirty();

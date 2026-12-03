@@ -104,6 +104,29 @@
       return;
     }
     list.innerHTML = items.map(function (m) { return gbMessageCard(m); }).join('');
+    var open = function (m) { return m.estado === 'Pendiente' || m.estado === 'Error'; };
+    var option = function (estado, label, danger, fits, ask) {
+      return {
+        label: label, danger: danger, fits: fits, ask: ask,
+        run: function (sel, listo) {
+          gbCall('messages.bulkStatus', [sel.map(function (m) { return m.mensajeId; }), estado], function (r) {
+            listo();
+            cpToast(gbPlural(r.cambiados, 'mensaje actualizado', 'mensajes actualizados') + '.', 'ok');
+            gbLoadMessages();
+          });
+        }
+      };
+    };
+    if (items.some(open)) gbPickRows(list, {
+      id: 'mensajes', items: items, rows: list.querySelectorAll('.cp-gb-msg'),
+      key: function (m) { return m.mensajeId; },
+      name: function (m) { return (m.nombre || m.memberId) + ' · ' + (GB_TIPOS[m.tipo] || m.tipo); },
+      options: [
+        option('Enviado', 'Marcar como enviados', false, function (m) { return open(m) && m.canal === 'WhatsApp' && !!m.waUrl; },
+          function (n) { return '¿Marcar como enviados ' + gbPlural(n, 'mensaje', 'mensajes') + ' de WhatsApp? Esto no los envía: úsalo si ya los enviaste.'; }),
+        option('Descartado', 'Descartar', true, open, function (n) { return '¿Descartar ' + gbPlural(n, 'mensaje', 'mensajes') + '? Ya no se podrán enviar.'; })
+      ]
+    });
   }
 
   function gbLoadMessages() {

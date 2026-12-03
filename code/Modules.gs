@@ -34,6 +34,7 @@ function gbModuleActions_(ADMIN, ANY) {
     'messages.queue':        { roles: ANY,   fn: gbMessageQueueApi_ },
     'messages.markSent':     { roles: ANY,   fn: gbMessageMarkSent_ },
     'messages.discard':      { roles: ANY,   fn: gbMessageDiscard_ },
+    'messages.bulkStatus':   { roles: ANY,   fn: gbMessagesBulkStatus_ },
     'messages.retryEmail':   { roles: ANY,   fn: gbMessageRetryEmail_ },
     'templates.list':        { roles: ADMIN, fn: gbTemplatesList_ },
     'templates.save':        { roles: ADMIN, fn: gbTemplateSave_ },
@@ -78,9 +79,11 @@ function gbModuleActions_(ADMIN, ANY) {
 
     // --- Finanzas, productos, ventas y gastos ---
     'finances.overview':     { roles: ANY,   fn: gbFinancesOverview_ },
+    'finances.bulkRemove':   { roles: ANY,   fn: gbFinancesBulkRemove_ },
     'products.list':         { roles: ANY,   fn: gbProductsList_ },
     'products.save':         { roles: ANY,   fn: gbProductSave_ },
     'products.setStatus':    { roles: ANY,   fn: gbProductSetStatus_ },
+    'products.bulkStatus':   { roles: ANY,   fn: gbProductsBulkStatus_ },
     'products.delete':       { roles: ANY,   fn: gbProductDelete_ },
     'sales.register':        { roles: ANY,   fn: gbSaleRegister_ },
     'sales.remove':          { roles: ANY,   fn: gbSaleRemove_ },
