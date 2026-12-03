@@ -44,7 +44,8 @@ function gbSchema_() {
     members: {
       name: 'Miembros',
       headers: ['MemberID', 'DPI', 'Nombres', 'Apellidos', 'FechaNacimiento', 'Telefono', 'Correo',
-                'Genero', 'Mensualidad', 'DiaPago', 'Estado', 'TokenQR', 'FechaRegistro', 'Notas'],
+                'Genero', 'Mensualidad', 'DiaPago', 'Estado', 'TokenQR', 'FechaRegistro', 'Notas', 'Idioma'],
+      optional: ['Idioma'],   // se agrega sola a las hojas anteriores
       id: { field: 'MemberID', prefix: 'GB-', pad: 4 },
       dates: ['FechaNacimiento', 'FechaRegistro'],
       numbers: ['Mensualidad', 'DiaPago'],

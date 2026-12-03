@@ -90,6 +90,12 @@ function doGet(e) {
   // Comprobación de la instalación (la usa el despliegue): solo dice si faltan pestañas. No lee datos.
   if (e && e.parameter && e.parameter.api === 'health') return json_(gbHealth_());
 
+  // Idiomas y textos del escáner de asistencia (solo textos de la interfaz).
+  if (e && e.parameter && e.parameter.api === 'i18n') {
+    var cfg = i18nConfig_('site');
+    return json_({ config: cfg, texts: e.parameter.lang ? getI18n('site', e.parameter.lang) : null });
+  }
+
   // Páginas que se comparten por enlace (comprobante, reporte, carnet): ver gbPublicRoute_ en Pages.gs.
   var shared = gbPublicRoute_(e);
   if (shared) return shared;

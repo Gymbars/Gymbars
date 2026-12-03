@@ -224,6 +224,7 @@ function gbQueueMessage_(req) {
     var warnings = [];
     var out = { ok: true, whatsapp: null, email: null, existing: 0, warnings: warnings };
     var names = {}; names[member.MemberID] = gbFullName_(member);
+    if (context.vars.mes) context.vars.mes = String(context.vars.mes).replace(/^\S+/, function (m) { return i18nText_(member.Idioma, m); });
 
     ['WhatsApp', 'Email'].forEach(function (channel) {
       var to = '';
@@ -236,6 +237,9 @@ function gbQueueMessage_(req) {
       }
 
       var template = gbTemplateFor_(req.type, channel);
+      if (template) {
+        template = { asunto: i18nText_(member.Idioma, template.asunto), texto: i18nText_(member.Idioma, template.texto) };
+      }
       if (!template) { if (channel === 'WhatsApp') warnings.push('No hay plantilla para ' + req.type + '.'); return; }
       if ((req.type === 'medidas' || req.type === 'evaluacion' || req.type === 'boleta' || req.type === 'carnet') && !context.link) {
         warnings.push('Falta la URL pública del sitio para armar el enlace (Script Properties: GB_REPORT_BASE_URL).');

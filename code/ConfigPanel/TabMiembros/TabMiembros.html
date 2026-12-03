@@ -423,6 +423,7 @@
       gbField({ name: 'fechaNacimiento', label: 'Fecha de nacimiento', type: 'date', value: m.fechaNacimiento }) +
       gbField({ name: 'telefono', label: 'Teléfono', type: 'tel', value: m.telefono, attrs: 'inputmode="numeric" maxlength="8" autocomplete="off"', hint: '8 dígitos. Se usa para WhatsApp.' }) +
       gbField({ name: 'correo', label: 'Correo (opcional)', type: 'email', value: m.correo, hint: 'Si lo tiene, también recibe los mensajes por correo.' }) +
+      ((window.I18N_CFG || { langs: [] }).langs.length < 2 ? '' : gbField({ name: 'idioma', label: 'Idioma de sus mensajes', type: 'select', value: m.idioma || '', options: [['', 'Predeterminado']].concat(I18N_CFG.langs.map(function (l) { return [l.code, l.name]; })) })) +
       gbField({ name: 'genero', label: 'Género', type: 'select', value: m.genero, options: [['', 'Selecciona…'], ['Masculino', 'Masculino'], ['Femenino', 'Femenino']] }) +
       gbField({ name: 'mensualidad', label: 'Mensualidad (Q)', type: 'number', value: m.mensualidad, attrs: 'list="gb-fees" min="1" step="1" inputmode="numeric"' }) +
       gbField({ name: 'diaPago', label: 'Día de pago del mes', type: 'number', value: m.diaPago, attrs: 'min="1" max="31" step="1" inputmode="numeric"', hint: 'Cada mes vence este día.' }) +

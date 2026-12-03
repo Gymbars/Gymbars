@@ -56,7 +56,8 @@ function gbMemberView_(m, ctx) {
     diaPago: m.DiaPago === '' || m.DiaPago == null ? '' : Number(m.DiaPago),
     estado: String(m.Estado),
     fechaRegistro: gbFmtDate_(m.FechaRegistro),
-    notas: String(m.Notas || '')
+    notas: String(m.Notas || ''),
+    idioma: String(m.Idioma || '')
   };
 }
 
@@ -243,6 +244,11 @@ function gbValidateMember_(input, existing, allMembers) {
     else clean.Estado = input.estado;
   }
   clean.Notas = String(input.notas == null ? '' : input.notas).trim().substring(0, 500);
+  clean.Idioma = String(input.idioma == null ? (existing ? existing.Idioma || '' : '') : input.idioma).trim().toLowerCase();
+  if (clean.Idioma && clean.Idioma !== String(existing && existing.Idioma || '') &&
+      !i18nActive_().some(function (l) { return l.code === clean.Idioma; })) {
+    errors.idioma = 'Ese idioma no está activo.';
+  }
   clean._payDate = payDate;
   return { errors: errors, clean: clean };
 }
@@ -269,7 +275,7 @@ function gbMemberSave_(input) {
 
     if (existing) {
       var patch = {};
-      ['DPI', 'Nombres', 'Apellidos', 'FechaNacimiento', 'Telefono', 'Correo', 'Genero', 'Mensualidad', 'DiaPago', 'Notas']
+      ['DPI', 'Nombres', 'Apellidos', 'FechaNacimiento', 'Telefono', 'Correo', 'Genero', 'Mensualidad', 'DiaPago', 'Notas', 'Idioma']
         .forEach(function (f) { patch[f] = clean[f]; });
       if (clean.Estado) patch.Estado = clean.Estado;
       var updated = gbUpdate_('members', existing.MemberID, patch);

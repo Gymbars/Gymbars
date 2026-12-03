@@ -186,6 +186,12 @@ function gbHeaderMap_(sheet, spec) {
     if (clean && map[clean] === undefined) map[clean] = index;
   });
   spec.headers.forEach(function (name) {
+    if (map[name] === undefined && (spec.optional || []).indexOf(name) !== -1) {
+      var col = sheet.getLastColumn() + 1;
+      if (sheet.getMaxColumns() < col) sheet.insertColumnsAfter(sheet.getMaxColumns(), 1);
+      sheet.getRange(1, col).setValue(name);
+      map[name] = col - 1;
+    }
     if (map[name] === undefined) {
       throw new Error('Falta la columna "' + name + '" en la pestaña "' + spec.name + '".');
     }

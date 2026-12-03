@@ -324,10 +324,10 @@
       id: id, rows: rows, heads: heads, search: opts.search || 'Buscar en la tabla', before: opts.before || table,
       cols: heads.map(function (th, i) {
         return {
-          label: th.textContent.trim(), sort: th.textContent.trim() ? undefined : false, filter: (opts.filters || []).indexOf(i) !== -1,
+          label: i18nSource(th).trim(), sort: i18nSource(th).trim() ? undefined : false, filter: (opts.filters || []).indexOf(i) !== -1,
           value: function (row) {
             var cell = row.children[i];
-            return cell ? (cell.querySelector('.cp-gb-chip') || cell).textContent.trim() : '';
+            return cell ? i18nSource(cell.querySelector('.cp-gb-chip') || cell).trim() : '';
           }
         };
       })
@@ -651,8 +651,8 @@
         '<span class="cp-gb-chip">' + (m.canal === 'WhatsApp' ? 'WhatsApp' : 'Correo') + '</span></div>' + chip + '</div>' +
       '<div class="cp-gb-sub">' + (m.canal === 'WhatsApp' ? '+' + cpEsc(m.para) : cpEsc(m.para)) + (m.creadoEn ? ' · ' + cpEsc(gbDate(m.creadoEn.slice(0, 10))) : '') +
         (m.enviadoPor ? ' · enviado por ' + cpEsc(m.enviadoPor) : '') + '</div>' +
-      (m.asunto ? '<div class="cp-gb-sub"><b>Asunto:</b> ' + cpEsc(m.asunto) + '</div>' : '') +
-      '<div class="cp-gb-msg-text">' + cpEsc(m.texto) + '</div>' +
+      (m.asunto ? '<div class="cp-gb-sub"><b>Asunto:</b> <span translate="no">' + cpEsc(m.asunto) + '</span></div>' : '') +
+      '<div class="cp-gb-msg-text" translate="no">' + cpEsc(m.texto) + '</div>' +
       (actions ? '<div class="cp-gb-msg-actions">' + actions + '</div>' : '') +
     '</div>';
   }

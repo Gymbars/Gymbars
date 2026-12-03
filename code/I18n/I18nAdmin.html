@@ -1,0 +1,245 @@
+<style>
+  .ix-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 14px; }
+  .ix-bar label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 150px; min-width: 0; margin: 0; font-size: 12px; font-weight: 600; }
+  .ix select, .ix input[type=text], .ix input[type=search], .ix textarea { width: 100%; box-sizing: border-box; min-height: 42px; padding: 8px 11px; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 8px; margin: 0; }
+  .ix option { color: #14161a; background: #fff; }
+  .ix-btn { min-height: 42px; padding: 0 16px; font: inherit; font-size: 14px; font-weight: 600; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 8px; cursor: pointer; }
+  .ix-btn.is-main { color: #fff; background: #0E0E53; border-color: #0E0E53; }
+  .ix-btn.is-danger { color: #B3261E; }
+  .ix-btn:disabled { opacity: .5; cursor: default; }
+  .ix-btn:focus-visible, .ix select:focus-visible, .ix input:focus-visible, .ix textarea:focus-visible { outline: 2px solid #6F6FB5; outline-offset: 1px; }
+  .ix h2 { font-size: 17px; margin: 0; }
+  .ix-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+  .ix-part + .ix-part { margin-top: 30px; }
+  .ix-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 11px 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); font-size: 14px; overflow-wrap: anywhere; }
+  .ix-item small { display: block; opacity: .7; font-size: 12px; }
+  .ix-item em { opacity: .6; }
+  .ix-acts { display: flex; gap: 6px; }
+  .ix-acts .ix-btn { min-height: 36px; padding: 0 12px; font-size: 13px; }
+  .ix-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 13px; }
+  .ix-note { margin: 0 0 12px; font-size: 13px; line-height: 1.5; opacity: .8; }
+  .ix-check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
+  .ix-check input { width: auto; margin: 0; }
+  dialog.ix-dialog { width: min(600px, calc(100vw - 28px)); max-height: 86dvh; overflow: auto; box-sizing: border-box; margin: auto; padding: 20px; border: 1px solid rgba(0,0,0,.2); border-radius: 12px; color: #14161a; background: #fff; }
+  .ix-dialog::backdrop { background: rgba(9, 10, 14, .62); }
+  .ix-dialog h3 { margin: 0 0 14px; font-size: 16px; }
+  .ix-dialog label.ix-f { display: block; margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+  .ix-dialog label.ix-f > * { margin-top: 4px; font-weight: 400; }
+  .ix-dialog .ix-src { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: #F1F2F4; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ix-dialog .ix-err { min-height: 18px; color: #B3261E; font-size: 13px; }
+  .ix-dialog .ix-acts { justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+  @media (max-width: 700px) { .ix-item { grid-template-columns: minmax(0, 1fr); } .ix-acts { justify-content: flex-start; } }
+</style>
+<div class="ix" id="ix-root">
+  <section class="ix-part">
+    <div class="ix-head"><h2>Idiomas</h2><button type="button" class="ix-btn is-main" onclick="ixLanguage_(-1)">Nuevo idioma</button></div>
+    <p class="ix-note">Con un solo idioma activo, el botón para cambiar de idioma no aparece.</p>
+    <div id="ix-langs">Cargando…</div>
+  </section>
+  <section class="ix-part">
+    <div class="ix-head"><h2>Textos</h2><span class="ix-acts"><button type="button" class="ix-btn" id="ix-auto" onclick="ixAuto_()">Traducir los que faltan</button><button type="button" class="ix-btn is-main" onclick="ixText_(null)">Nuevo texto</button></span></div>
+    <p class="ix-note" id="ix-progress" role="status"></p>
+    <div class="ix-bar">
+      <label>Idioma<select id="ix-lang" data-native onchange="ixPaint_(true)"></select></label>
+      <label>Dónde aparece<select id="ix-area" data-native onchange="ixPaint_(true)"></select></label>
+      <label>Mostrar<select id="ix-show" data-native onchange="ixPaint_(true)"><option value="">Todos</option><option value="missing">Sin traducción</option><option value="custom">Cambiados por ti</option></select></label>
+      <label>Buscar<input type="search" id="ix-q" placeholder="Buscar texto" oninput="ixPaint_(true)"></label>
+    </div>
+    <div id="ix-list"></div>
+    <div class="ix-foot"><button type="button" class="ix-btn" id="ix-prev" onclick="ixPage_(-1)">Anterior</button><span id="ix-count"></span><button type="button" class="ix-btn" id="ix-next" onclick="ixPage_(1)">Siguiente</button></div>
+  </section>
+  <dialog class="ix-dialog" id="ix-dialog"></dialog>
+</div>
+<script>
+  // ==================== LANGUAGES (panel) ====================
+  // Each panel defines i18nCall(action, args, ok, fail).
+  var IX = { data: null, items: [], page: 0, stop: false, running: false, loading: false };
+  var IX_SIZE = 40;
+
+  function ixEsc_(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function ixEl_(id) { return document.getElementById(id); }
+
+  /** Loads the texts; called when the tab opens. */
+  function ixLoad(force) {
+    if (IX.loading || (IX.data && !force)) return;
+    IX.loading = true;
+    i18nCall('adminI18nGet', [], function (data) {
+      IX.loading = false;
+      IX.data = data;
+      var seen = {}, items = [];
+      var add = function (area, text) { if (!seen['k' + text]) { seen['k' + text] = true; items.push({ area: area, text: text }); } };
+      data.content.forEach(function (c) { add(c.area, c.text); });
+      Object.keys(data.builtIn).forEach(function (code) {
+        Object.keys(data.builtIn[code].site).forEach(function (t) { add('Sitio y mensajes', t); });
+        Object.keys(data.builtIn[code].admin).forEach(function (t) { add('Panel', t); });
+      });
+      Object.keys(data.custom).forEach(function (code) { Object.keys(data.custom[code]).forEach(function (t) { add('Agregados', t); }); });
+      IX.items = items;
+      var lang = ixEl_('ix-lang').value, area = ixEl_('ix-area').value;
+      ixEl_('ix-lang').innerHTML = data.languages.map(function (l) { return '<option value="' + ixEsc_(l.code) + '">' + ixEsc_(l.name) + '</option>'; }).join('');
+      var areas = items.map(function (i) { return i.area; }).filter(function (a, n, all) { return all.indexOf(a) === n; });
+      ixEl_('ix-area').innerHTML = '<option value="">Todo</option>' + areas.map(function (a) { return '<option value="' + ixEsc_(a) + '">' + ixEsc_(a) + '</option>'; }).join('');
+      var pick = data.languages.filter(function (l) { return l.code === lang; })[0] || data.languages.filter(function (l) { return l.code !== 'es'; })[0] || data.languages[0];
+      ixEl_('ix-lang').value = pick.code;
+      ixEl_('ix-area').value = areas.indexOf(area) === -1 ? '' : area;
+      ixLangs_();
+      ixPaint_(false);
+    }, function (message) {
+      IX.loading = false;
+      ixEl_('ix-langs').textContent = message;
+    });
+  }
+
+  function ixLangs_() {
+    ixEl_('ix-langs').innerHTML = IX.data.languages.map(function (l, i) {
+      return '<div class="ix-item"><div><strong translate="no">' + ixEsc_(l.name) + '</strong><small translate="no">' + ixEsc_(l.code) + '</small></div>' +
+        '<div><span>' + (l.active ? 'Activo' : 'Inactivo') + '</span>' + (l.def ? '<small>Predeterminado</small>' : '') + '</div>' +
+        '<div class="ix-acts"><button type="button" class="ix-btn" onclick="ixLanguage_(' + i + ')">Editar</button>' +
+        (l.def ? '' : '<button type="button" class="ix-btn is-danger" onclick="ixDelete_(' + i + ')">Borrar</button>') + '</div></div>';
+    }).join('');
+  }
+
+  function ixBuiltIn_(code, text) {
+    var b = IX.data.builtIn[code];
+    return (b && (b.admin[text] || b.site[text])) || '';
+  }
+  function ixCustom_(code, text) { return (IX.data.custom[code] || {})[text] || ''; }
+  function ixValue_(code, text) { return ixCustom_(code, text) || ixBuiltIn_(code, text) || (code === 'es' ? text : ''); }
+
+  function ixPlain_(s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+
+  function ixFiltered_() {
+    var code = ixEl_('ix-lang').value, area = ixEl_('ix-area').value, show = ixEl_('ix-show').value;
+    var words = ixPlain_(ixEl_('ix-q').value).split(/\s+/).filter(Boolean);
+    return IX.items.filter(function (i) {
+      if (area && i.area !== area) return false;
+      if (show === 'missing' && ixValue_(code, i.text)) return false;
+      if (show === 'custom' && !ixCustom_(code, i.text)) return false;
+      var hay = words.length ? ixPlain_(i.text + ' ' + ixValue_(code, i.text)) : '';
+      return words.every(function (w) { return hay.indexOf(w) !== -1; });
+    });
+  }
+
+  function ixPaint_(first) {
+    if (!IX.data) return;
+    if (first) IX.page = 0;
+    var code = ixEl_('ix-lang').value, list = ixFiltered_();
+    var pages = Math.max(1, Math.ceil(list.length / IX_SIZE));
+    IX.page = Math.min(Math.max(IX.page, 0), pages - 1);
+    IX.view = list.slice(IX.page * IX_SIZE, (IX.page + 1) * IX_SIZE);
+    ixEl_('ix-list').innerHTML = IX.view.map(function (i, n) {
+      var value = ixValue_(code, i.text);
+      return '<div class="ix-item"><div><span translate="no">' + ixEsc_(i.text) + '</span><small>' + ixEsc_(i.area) + '</small></div>' +
+        '<div>' + (value ? '<span translate="no">' + ixEsc_(value) + '</span>' : '<em>Sin traducción</em>') + (ixCustom_(code, i.text) ? '<small>Cambiado por ti</small>' : '') + '</div>' +
+        '<div class="ix-acts"><button type="button" class="ix-btn" onclick="ixText_(' + n + ')">Editar</button></div></div>';
+    }).join('') || '<p class="ix-note">No hay textos con ese filtro.</p>';
+    ixEl_('ix-count').textContent = 'Página ' + (IX.page + 1) + ' de ' + pages + ' · ' + list.length + ' textos';
+    ixEl_('ix-prev').disabled = IX.page === 0;
+    ixEl_('ix-next').disabled = IX.page >= pages - 1;
+    ixEl_('ix-auto').hidden = code === 'es';
+  }
+
+  function ixPage_(step) { IX.page += step; ixPaint_(false); ixEl_('ix-list').scrollIntoView({ block: 'nearest' }); }
+
+  /** Opens the window. `save(done, fail)` runs when it is sent. */
+  function ixOpen_(title, body, okLabel, save, extra) {
+    var d = ixEl_('ix-dialog');
+    d.innerHTML = '<form><h3>' + title + '</h3>' + body + '<div class="ix-err" role="alert"></div><div class="ix-acts">' + (extra || '') +
+      '<button type="button" class="ix-btn" data-cancel>Cancelar</button><button type="submit" class="ix-btn is-main">' + okLabel + '</button></div></form>';
+    d.querySelector('[data-cancel]').onclick = function () { d.close(); };
+    var busy = function (on) { Array.prototype.forEach.call(d.querySelectorAll('button'), function (b) { b.disabled = on; }); };
+    var run = function (fn) {
+      busy(true);
+      fn(function () { d.close(); }, function (message) { busy(false); d.querySelector('.ix-err').textContent = message; });
+    };
+    d.querySelector('form').onsubmit = function (e) { e.preventDefault(); run(save); };
+    d.runIx = run;
+    if (!d.open) d.showModal();
+  }
+
+  function ixLanguage_(i) {
+    if (!IX.data) return;
+    var l = IX.data.languages[i];
+    ixOpen_(l ? 'Editar idioma' : 'Nuevo idioma',
+      '<label class="ix-f">Código<input type="text" id="ix-code" maxlength="12" placeholder="Ej. fr" value="' + ixEsc_(l ? l.code : '') + '"' + (l ? ' readonly' : '') + '></label>' +
+      '<label class="ix-f">Nombre que ve el cliente<input type="text" id="ix-name" maxlength="40" placeholder="Ej. Français" value="' + ixEsc_(l ? l.name : '') + '"></label>' +
+      '<label class="ix-check"><input type="checkbox" id="ix-active"' + (!l || l.active ? ' checked' : '') + '> Activo</label>' +
+      '<label class="ix-check"><input type="checkbox" id="ix-def"' + (l && l.def ? ' checked disabled' : '') + '> Predeterminado</label>',
+      'Guardar', function (done, fail) {
+        i18nCall('adminI18nSaveLanguage', [l ? l.code : '', {
+          code: ixEl_('ix-code').value, name: ixEl_('ix-name').value, active: ixEl_('ix-active').checked, def: ixEl_('ix-def').checked
+        }], function () { done(); ixLoad(true); }, fail);
+      });
+  }
+
+  function ixDelete_(i) {
+    var l = IX.data.languages[i];
+    ixOpen_('Borrar idioma', '<p class="ix-note">Se borra este idioma y las traducciones que guardaste. No se puede deshacer.</p><p class="ix-src" translate="no">' + ixEsc_(l.name) + '</p>', 'Borrar', function (done, fail) {
+      i18nCall('adminI18nDeleteLanguage', [l.code], function () { done(); ixLoad(true); }, fail);
+    });
+  }
+
+  function ixText_(n) {
+    if (!IX.data) return;
+    var item = n === null ? null : IX.view[n], code = ixEl_('ix-lang').value;
+    var name = IX.data.languages.filter(function (l) { return l.code === code; })[0].name;
+    var save = function (value) {
+      return function (done, fail) {
+        var text = item ? item.text : String(ixEl_('ix-src').value).replace(/\s+/g, ' ').trim();
+        if (!item && !value()) return fail('Escribe la traducción.');
+        i18nCall('adminI18nSaveText', [code, text, value()], function () {
+          var c = IX.data.custom[code] = IX.data.custom[code] || {};
+          if (value()) c[text] = value(); else delete c[text];
+          if (!IX.items.some(function (i) { return i.text === text; })) IX.items.push({ area: 'Agregados', text: text });
+          done();
+          ixPaint_(false);
+        }, fail);
+      };
+    };
+    var changed = item && ixCustom_(code, item.text);
+    ixOpen_(item ? 'Editar texto' : 'Nuevo texto',
+      (item ? '<p class="ix-src" translate="no">' + ixEsc_(item.text) + '</p>' : '<label class="ix-f">Texto original, igual a como aparece<textarea id="ix-src" rows="2" maxlength="5000"></textarea></label>') +
+      '<label class="ix-f"><span translate="no">' + ixEsc_(name) + '</span><textarea id="ix-value" rows="4" maxlength="5000">' + ixEsc_(item ? ixValue_(code, item.text) : '') + '</textarea></label>' +
+      (item && /\{[^{}]*\}/.test(item.text) ? '<p class="ix-note">Conserva los espacios {}: ahí va un nombre o un número.</p>' : ''),
+      'Guardar', save(function () { return ixEl_('ix-value').value.trim(); }),
+      changed ? '<button type="button" class="ix-btn is-danger" data-reset>Quitar mi cambio</button>' : '');
+    var reset = ixEl_('ix-dialog').querySelector('[data-reset]');
+    if (reset) reset.onclick = function () { ixEl_('ix-dialog').runIx(save(function () { return ''; })); };
+  }
+
+  /** Translates in small groups; it can be stopped at any time. */
+  function ixAuto_() {
+    if (IX.running) { IX.stop = true; return; }
+    if (!IX.data) return;
+    var code = ixEl_('ix-lang').value, area = ixEl_('ix-area').value;
+    var todo = IX.items.filter(function (i) { return (!area || i.area === area) && !ixValue_(code, i.text); }).map(function (i) { return i.text; });
+    var out = ixEl_('ix-progress');
+    if (!todo.length) { out.textContent = 'No falta ningún texto.'; return; }
+    ixOpen_('Traducir los que faltan', '<p class="ix-note">Google traducirá los textos que faltan. Después puedes corregir cada uno.</p><p class="ix-src" translate="no">' + todo.length + '</p>', 'Traducir', function (done) {
+      done();
+      var total = todo.length, ok = 0, failed = 0;
+      IX.running = true;
+      IX.stop = false;
+      ixEl_('ix-auto').textContent = 'Detener';
+      var end = function (message) {
+        IX.running = false;
+        ixEl_('ix-auto').textContent = 'Traducir los que faltan';
+        out.textContent = message || ('Listo: ' + ok + ' traducidos, ' + failed + ' sin traducir.');
+        ixPaint_(false);
+      };
+      (function next() {
+        if (IX.stop || !todo.length) return end();
+        out.textContent = 'Traduciendo ' + (ok + failed) + ' de ' + total + '…';
+        var group = todo.splice(0, 25);
+        i18nCall('adminI18nAuto', [code, group], function (r) {
+          var c = IX.data.custom[code] = IX.data.custom[code] || {};
+          Object.keys(r.done).forEach(function (k) { c[k] = r.done[k]; ok++; });
+          failed += group.length - Object.keys(r.done).length;
+          next();
+        }, end);
+      })();
+    });
+  }
+</script>

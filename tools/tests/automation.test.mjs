@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { loadGas, memSheet } from './gas-sandbox.mjs';
 
-const FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'Measurements.gs',
+const FILES = ['I18n/I18nService.gs', 'I18n/I18nGym.gs', 'Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'Measurements.gs',
   'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Rankings.gs', 'Finances.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
 const ADMIN = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const COACH = 'cccccccc-cccc-cccc-cccc-cccccccccccc';

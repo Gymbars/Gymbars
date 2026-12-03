@@ -6,6 +6,9 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#0b0c0e">
   <title>Asistencia · Gymbars</title>
+  <script src="config.js"></script>
+  <script src="i18n-boot.js"></script>
+  <script src="i18n.js"></script>
   <style>
     :root {
       --bg: #0b0c0e; --panel: #14161a; --line: rgba(242, 240, 235, .16); --text: #f2f0eb; --muted: #a9adb5;
@@ -68,6 +71,8 @@
     <a class="btn" id="framed-link" href="#" target="_top" style="text-decoration:none;display:block">Abrir el escáner</a>
   </section>
 
+  <div style="position:fixed;top:14px;left:14px;z-index:6;color:#f2f0eb"><span data-lang-switch hidden></span></div>
+
   <!-- 1. Emparejar -->
   <section class="screen" id="pair" hidden>
     <div class="brand">Gymbars</div>
@@ -102,7 +107,6 @@
 
   <canvas id="canvas" hidden></canvas>
 
-  <script src="config.js"></script>
   <script src="scanner-core.js"></script>
   <script src="jsQR.js"></script>
   <script>
@@ -155,7 +159,7 @@
       });
       $('pair-code').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('pair-btn').click(); });
       $('unpair-btn').addEventListener('click', function () {
-        if (window.confirm('¿Desconectar este tablet? Para usarlo de nuevo necesitarás un código nuevo.')) { client.clear(); boot(); }
+        if (window.confirm(T('¿Desconectar este tablet? Para usarlo de nuevo necesitarás un código nuevo.'))) { client.clear(); boot(); }
       });
 
       // ---------- Cámara, sonido y pantalla ----------

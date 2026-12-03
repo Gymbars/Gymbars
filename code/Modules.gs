@@ -10,6 +10,13 @@
  */
 function gbModuleActions_(ADMIN, ANY) {
   return {
+    // --- Idiomas ---
+    adminI18nGet:            { roles: ADMIN, fn: adminI18nGet_ },
+    adminI18nSaveLanguage:   { roles: ADMIN, fn: adminI18nSaveLanguage_ },
+    adminI18nDeleteLanguage: { roles: ADMIN, fn: adminI18nDeleteLanguage_ },
+    adminI18nSaveText:       { roles: ADMIN, fn: adminI18nSaveText_ },
+    adminI18nAuto:           { roles: ADMIN, fn: adminI18nAuto_ },
+
     // --- Miembros ---
     'members.search':       { roles: ANY,   fn: gbMembersSearch_ },
     'members.get':          { roles: ANY,   fn: gbMemberGet_ },

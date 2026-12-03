@@ -3,6 +3,7 @@
 
 <head>
   <base target="_top">
+  <?!= i18nBoot_('admin') ?>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -134,6 +135,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>
           <span>Redes</span><i class="cp-dot" aria-hidden="true"></i>
         </button>
+        <button type="button" class="cp-nav-item" data-tab="idiomas" data-role="admin">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h10M8 3v2M11 5c0 4-3 8-7 10M5 9c1 3 4 5 7 6M13 21l4-10 4 10M14.5 17h5"/></svg>
+          <span>Idiomas</span><i class="cp-dot" aria-hidden="true"></i>
+        </button>
         <button type="button" class="cp-nav-item" data-tab="sistema" data-role="admin">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Sistema</span><i class="cp-dot" aria-hidden="true"></i>
@@ -162,6 +167,7 @@
           <p id="cp-subtitle">Textos, contacto y colores.</p>
         </div>
         <div class="cp-actions">
+          <span data-lang-switch hidden></span>
           <span class="cp-user-badge" id="cp-user-badge" style="display:none;">
             <i class="fa-brands fa-google"></i>
             <span id="cp-user-email"></span>
@@ -218,6 +224,9 @@
         <section class="cp-pane" id="pane-redes">
           <?!= include('ConfigPanel/TabRedes/TabRedes') ?>
         </section>
+        <section class="cp-pane" id="pane-idiomas">
+          <?!= include('I18n/I18nAdmin') ?>
+        </section>
         <section class="cp-pane" id="pane-sistema">
           <?!= include('ConfigPanel/TabSistema/TabSistema') ?>
         </section>
@@ -259,7 +268,17 @@
       picker: null
     };
 
+    /** Lo usa I18n/I18nAdmin. */
+    function i18nCall(action, args, ok, fail) {
+      cpRun(action, args, { busy: action !== 'adminI18nGet', ok: ok, fail: fail });
+    }
+
     var CP_TABS = {
+      idiomas: {
+        title: 'Idiomas',
+        subtitle: 'Idiomas del sitio, del panel y de los mensajes, y sus textos.',
+        save: '', onShow: 'ixLoad', role: 'admin'
+      },
       progreso: {
         title: 'Progreso',
         subtitle: 'A quién atender hoy, quién va ganando en asistencia y retos, y cómo está la cartera de miembros.',

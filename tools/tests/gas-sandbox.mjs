@@ -220,6 +220,8 @@ export function loadGas(files, opts = {}) {
       }
     },
     HtmlService: {
+      createHtmlOutputFromFile: name => ({ getContent: () => fs.readFileSync(path.join(CODE_DIR, name + '.html'), 'utf8') }),
+      createTemplateFromFile: name => ({ getRawContent: () => fs.readFileSync(path.join(CODE_DIR, name + '.html'), 'utf8') }),
       XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
       createHtmlOutput: html => {
         const out = { html, title: '', setTitle(t) { out.title = t; return out; }, setXFrameOptionsMode: () => out, addMetaTag: () => out };
