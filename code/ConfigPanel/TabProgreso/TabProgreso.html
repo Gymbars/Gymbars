@@ -110,6 +110,10 @@
           '<div class="cp-panel"><div class="cp-gb-section-head"><h3>Estado de las mensualidades</h3></div>' + portfolio + '</div>' +
         '</div>' +
       '</div>';
+    var attBox = document.getElementById('gb-p-attention');
+    if (o.atencion.length) gbListTools(attBox, { id: 'atencion', rows: attBox.firstChild.children, search: 'Buscar miembro', cols: [
+      gbCol(o.atencion, 'Nombre', function (a) { return a.nombre; }), gbCol(o.atencion, 'Pago', function (a) { return a.pago && a.pago.label; }, { filter: true }),
+      gbCol(o.atencion, 'Vencimiento', function (a) { return a.pago && a.pago.nextDue; })] });
   }
 
   // ---------- Ranking: top 3 de asistencia y de cada reto ----------

@@ -87,8 +87,9 @@
           '<table class="cp-gb-table"><tr><th>Miembro</th><th>Mensaje</th><th>Motivo</th></tr>' + r.items.map(function (i) {
             return '<tr><td>' + cpEsc(i.nombre) + '</td><td>' + cpEsc(GB_TIPOS[i.type] || i.type) + '</td><td>' + cpEsc(i.motivo) + '</td></tr>';
           }).join('') + '</table>';
-      gbModal({ title: 'Simulacro: no se envió ni se guardó nada', size: 'lg', body: body, autofocus: false,
+      var dry = gbModal({ title: 'Simulacro: no se envió ni se guardó nada', size: 'lg', body: body, autofocus: false,
         foot: [{ label: 'Cerrar', onClick: function (h) { h.close(); } }] });
+      gbTableTools(dry.body.querySelector('table'), 'simulacro', { filters: [1, 2] });
     });
   }
 
@@ -110,8 +111,10 @@
         title: 'Revisar estados (' + r.total + ')', size: 'lg', body: body, autofocus: false,
         foot: [
           { label: 'Cerrar', onClick: function (h) { h.close(); } },
+          // Solo cuentan las filas visibles: nadie oculto por un filtro pasa a inactivo.
           r.total ? { label: 'Pasar seleccionados a inactivo', kind: 'primary', onClick: function (h) {
-            var ids = Array.prototype.map.call(h.body.querySelectorAll('.gb-rv:checked'), function (c) { return c.value; });
+            var ids = Array.prototype.filter.call(h.body.querySelectorAll('.gb-rv:checked'), function (c) { return c.closest('tr').style.display !== 'none'; })
+              .map(function (c) { return c.value; });
             if (!ids.length) { cpToast('Marca al menos un miembro.', 'warn'); return; }
             gbCall('members.bulkStatus', [ids, 'Inactivo'], function (res) {
               h.close(); cpToast(res.cambiados + ' miembros pasaron a inactivo.', 'ok'); gbInvalidateMembers(); gbShowSettings();
@@ -119,9 +122,11 @@
           } } : { label: ' ', onClick: function () {} }
         ].filter(function (b) { return b.label.trim(); })
       });
+      var table = modal.body.querySelector('table');
+      gbTableTools(table, 'revision', { search: 'Buscar miembro', filters: [2], before: table && table.parentNode });
       var all = modal.body.querySelector('#gb-rv-all');
       if (all) all.onclick = function () {
-        Array.prototype.forEach.call(modal.body.querySelectorAll('.gb-rv'), function (c) { c.checked = Number(c.getAttribute('data-days')) > 60 || c.getAttribute('data-days') === '0'; });
+        Array.prototype.forEach.call(modal.body.querySelectorAll('.gb-rv'), function (c) { if (c.closest('tr').style.display !== 'none') c.checked = Number(c.getAttribute('data-days')) > 60 || c.getAttribute('data-days') === '0'; });
       };
     });
   }
@@ -147,6 +152,11 @@
                 : '<span class="cp-gb-chip">Revocado</span>') + '</div></div>';
           }).join('') + '</div>'
         : '<div class="cp-empty"><strong>Todavía no hay tablets conectados</strong><p>Conecta el tablet de la entrada para empezar a registrar asistencia.</p></div>');
+
+    var deviceList = box.querySelector('.cp-gb-list');
+    if (deviceList) gbListTools(box, { id: 'tablets', rows: deviceList.children, before: deviceList, search: 'Buscar tablet', cols: [
+      gbCol(d.items, 'Nombre', function (x) { return x.nombre; }), gbCol(d.items, 'Último uso', function (x) { return x.ultimoUso; }),
+      gbCol(d.items, 'Estado', function (x) { return x.activo ? 'Activo' : 'Revocado'; }, { filter: true })] });
 
     document.getElementById('gb-s-pair').onclick = gbPairDialog;
     Array.prototype.forEach.call(box.querySelectorAll('[data-revoke]'), function (b) {

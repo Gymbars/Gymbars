@@ -65,6 +65,14 @@
       <option value="visitante">Visitantes por día</option>
       <option value="gasto">Gastos</option>
     </select>
+    <select id="gb-f-orden" class="cp-gb-select" data-no-dirty aria-label="Ordenar">
+      <option value="">Más recientes</option>
+      <option value="fecha">Más antiguos</option>
+      <option value="monto_d">Mayor monto</option>
+      <option value="monto">Menor monto</option>
+      <option value="concepto">Concepto A–Z</option>
+      <option value="concepto_d">Concepto Z–A</option>
+    </select>
   </div>
   <div id="gb-f-mov-summary" class="cp-gb-summary"></div>
   <div id="gb-f-movements"></div>
@@ -196,6 +204,11 @@
         '<div class="cp-gb-cell-end">' + actions + '</div>' +
       '</div>';
     }).join('') + '</div>';
+    gbListTools(box, { id: 'productos', rows: box.firstChild.children, search: 'Buscar producto', cols: [
+      gbCol(shown, 'Nombre', function (p) { return p.nombre; }), gbCol(shown, 'Precio', function (p) { return p.precio; }),
+      gbCol(shown, 'Stock', function (p) { return p.stock; }), gbCol(shown, 'Vendidos', function (p) { return p.vendidosPeriodo || 0; }),
+      gbCol(shown, 'Existencias', function (p) { return p.stock === '' || p.stock === null ? 'Sin límite' : p.stock <= 0 ? 'Agotado' : p.stock <= 5 ? 'Poco stock' : 'Con stock'; }, { filter: true, sort: false }),
+      gbCol(shown, 'Estado', function (p) { return p.activo ? 'Activo' : 'Inactivo'; }, { filter: true, sort: false })] });
   }
 
   function gbRenderMonthsChart_(months) {
@@ -258,6 +271,11 @@
       for (var i = 0; i < words.length; i++) if (m._h.indexOf(words[i]) === -1) return false;
       return true;
     });
+
+    items = gbSortItems(items, {
+      fecha: [function (m) { return m.sort || m.fecha; }, 1], monto: [function (m) { return m.monto; }, 1], monto_d: [function (m) { return m.monto; }, -1],
+      concepto: [function (m) { return m.concepto; }, 1], concepto_d: [function (m) { return m.concepto; }, -1]
+    }, document.getElementById('gb-f-orden').value);
 
     var filtered = words.length > 0 || !!GBF.tipo;
     var sumPos = 0, sumNeg = 0;
@@ -436,6 +454,7 @@
     GBF.tipo = e.target.value;
     gbRenderMovements_();
   });
+  document.getElementById('gb-f-orden').addEventListener('change', gbRenderMovements_);
   gbBindSearchBox('gb-f-q',
     function (text) { GBF.query = text; gbRenderMovements_(); },
     function (text) { GBF.query = text; gbRenderMovements_(); },

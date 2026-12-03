@@ -4,6 +4,13 @@
     <option value="Cerrado">Retos cerrados</option>
     <option value="">Todos</option>
   </select>
+  <select id="gb-rt-orden" class="cp-gb-select" data-no-dirty aria-label="Ordenar">
+    <option value="">Orden original</option>
+    <option value="nombre">Nombre A–Z</option>
+    <option value="nombre_d">Nombre Z–A</option>
+    <option value="part_d">Más participantes</option>
+    <option value="part">Menos participantes</option>
+  </select>
   <span class="cp-spacer"></span>
   <button type="button" class="cp-btn" id="gb-rt-refresh">Actualizar</button>
   <button type="button" class="cp-btn cp-btn--primary" id="gb-rt-new">Nuevo reto</button>
@@ -43,7 +50,10 @@
   function gbRenderChallenges() {
     var list = document.getElementById('gb-rt-list');
     var filter = document.getElementById('gb-rt-estado').value;
-    var items = (GBRT.items || []).filter(function (c) { return !filter || c.estado === filter; });
+    var items = gbSortItems((GBRT.items || []).filter(function (c) { return !filter || c.estado === filter; }), {
+      nombre: [function (c) { return c.nombre; }, 1], nombre_d: [function (c) { return c.nombre; }, -1],
+      part: [function (c) { return c.participantes; }, 1], part_d: [function (c) { return c.participantes; }, -1]
+    }, document.getElementById('gb-rt-orden').value);
     if (!items.length) {
       list.innerHTML = '<div class="cp-empty"><strong>' + (filter === 'Cerrado' ? 'No hay retos cerrados' : 'Todavía no hay retos') + '</strong>' +
         '<p>Crea un reto (por ejemplo «Máximo de dominadas» o «Plancha más larga»), registra los resultados y el ranking se arma solo.</p></div>';
@@ -220,6 +230,7 @@
                 '<td>' + cpEsc(s.nota) + '</td><td class="num"><button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rt-act="rm-score" data-id="' + cpEsc(s.puntajeId) + '">Quitar</button></td></tr>';
             }).join('') + '</table>' : '<p class="cp-hint">Todavía no hay puntajes.</p>') +
         '</div>';
+      gbTableTools(open.modal.body.querySelector('table.cp-gb-table'), 'puntajes-' + open.retoId, { search: 'Buscar puntaje', filters: [1] });
     }, { fail: function (msg) { cpToast(msg, 'error'); open.modal.close(); } });
   }
 
@@ -255,6 +266,7 @@
   document.getElementById('gb-rt-new').addEventListener('click', function () { gbChallengeForm(null); });
   document.getElementById('gb-rt-refresh').addEventListener('click', gbLoadChallenges);
   document.getElementById('gb-rt-estado').addEventListener('change', gbRenderChallenges);
+  document.getElementById('gb-rt-orden').addEventListener('change', gbRenderChallenges);
   document.getElementById('gb-rt-list').addEventListener('click', function (e) {
     var open = e.target.closest('[data-open-reto]');
     if (open) { gbOpenChallenge(open.getAttribute('data-open-reto')); return; }

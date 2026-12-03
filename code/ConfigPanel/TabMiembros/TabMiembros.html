@@ -19,6 +19,18 @@
     <option value="vencido">Vencidos</option>
     <option value="sin_pagos">Sin pagos</option>
   </select>
+  <select id="gb-m-orden" class="cp-gb-select" data-no-dirty aria-label="Ordenar">
+    <option value="">Ordenar: apellido</option>
+    <option value="nombre">Nombre A–Z</option>
+    <option value="nombre_d">Nombre Z–A</option>
+    <option value="vence">Vence antes</option>
+    <option value="vence_d">Vence después</option>
+    <option value="pago_d">Último pago más reciente</option>
+    <option value="pago">Último pago más antiguo</option>
+    <option value="edad">Menor edad</option>
+    <option value="edad_d">Mayor edad</option>
+    <option value="id">ID</option>
+  </select>
   <span class="cp-spacer"></span>
   <button type="button" class="cp-btn cp-btn--primary" id="gb-m-new">Nuevo miembro</button>
 </div>
@@ -31,8 +43,15 @@
   // ===  Miembros: lista, ficha y formularios  =================
   // ============================================================
 
-  var GBM = { query: '', estado: '', pago: '', rendered: false, seq: 0, open: null };
+  var GBM = { query: '', estado: '', pago: '', orden: '', rendered: false, seq: 0, open: null };
   var GBM_MAX_ROWS = 150;       // más filas que esto se resumen: hay que afinar la búsqueda
+
+  var GBM_SORTS = {
+    nombre: [function (m) { return m.nombre; }, 1], nombre_d: [function (m) { return m.nombre; }, -1],
+    vence: [function (m) { return m.pago && m.pago.nextDue; }, 1], vence_d: [function (m) { return m.pago && m.pago.nextDue; }, -1],
+    pago: [function (m) { return m.ultimoPago; }, 1], pago_d: [function (m) { return m.ultimoPago; }, -1],
+    edad: [function (m) { return m.edad; }, 1], edad_d: [function (m) { return m.edad; }, -1], id: [function (m) { return m.memberId; }, 1]
+  };
 
   function gbShowMembers() {
     gbRefreshMessageBadge();
@@ -52,7 +71,7 @@
   /** Filtra EN EL NAVEGADOR mientras se escribe (sin llamar al servidor por cada letra). */
   function gbApplyMembersFilter() {
     var all = GB.members.items || [];
-    var found = gbFilterMembers(all, GBM.query, { estado: GBM.estado, pago: GBM.pago });
+    var found = gbSortItems(gbFilterMembers(all, GBM.query, { estado: GBM.estado, pago: GBM.pago }), GBM_SORTS, GBM.orden);
     GBM.rendered = true;
     GBM.currentItems = found;
     gbRenderMembers({ items: found, total: found.length, totalMiembros: all.length });
@@ -68,6 +87,7 @@
     var query = GBM.query;
     gbCall('members.search', [query, { estado: GBM.estado, pago: GBM.pago }], function (result) {
       if (seq !== GBM.seq || query !== GBM.query || !result.items.length) return;
+      result.items = gbSortItems(result.items, GBM_SORTS, GBM.orden);
       GBM.currentItems = result.items;
       gbRenderMembers(result);
     });
@@ -115,6 +135,7 @@
     });
   document.getElementById('gb-m-estado').addEventListener('change', function (e) { GBM.estado = e.target.value; gbApplyMembersFilter(); });
   document.getElementById('gb-m-pago').addEventListener('change', function (e) { GBM.pago = e.target.value; gbApplyMembersFilter(); });
+  document.getElementById('gb-m-orden').addEventListener('change', function (e) { GBM.orden = e.target.value; gbApplyMembersFilter(); });
   document.getElementById('gb-m-new').addEventListener('click', function () { gbMemberForm(null); });
   document.getElementById('gb-m-list').addEventListener('click', function (e) {
     var row = e.target.closest('[data-member]');
@@ -194,12 +215,12 @@
     var paymentsHtml = '';
     if (admin) {
       paymentsHtml = '<div class="cp-gb-section"><div class="cp-gb-section-head"><h3>Pagos (' + d.pagos.length + ')</h3></div>' +
-        (d.pagos.length ? '<table class="cp-gb-table"><tr><th>Fecha</th><th class="num">Monto</th><th>Nota</th><th></th></tr>' +
-          d.pagos.slice(0, 8).map(function (p) {
+        (d.pagos.length ? '<div class="cp-gb-scroll"><table class="cp-gb-table" data-tools="pagos"><tr><th>Fecha</th><th class="num">Monto</th><th>Nota</th><th></th></tr>' +
+          d.pagos.map(function (p) {
             return '<tr><td>' + gbDate(p.fecha) + '</td><td class="num">' + gbMoney(p.monto) + '</td><td>' + cpEsc(p.nota) + '</td>' +
               '<td class="num"><button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-act="void" data-id="' + cpEsc(p.pagoId) + '">Anular</button> ' +
               '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-act="voucher" data-id="' + cpEsc(p.pagoId) + '">Boleta</button></td></tr>';
-          }).join('') + '</table>' + (d.pagos.length > 8 ? '<p class="cp-hint">Mostrando los 8 más recientes de ' + d.pagos.length + '.</p>' : '')
+          }).join('') + '</table></div>'
           : '<p class="cp-hint">Todavía no hay pagos.</p>') + '</div>';
     }
 
@@ -213,8 +234,8 @@
         [['Peso', 'pesoLb', 'lb'], ['Cintura', 'cintura', 'cm'], ['Pecho', 'pecho', 'cm'], ['Cadera', 'cadera', 'cm']].map(function (f) {
           return '<div><dt>' + f[0] + '</dt><dd>' + now[f[1]] + ' ' + f[2] + ' ' + gbDeltaText(now[f[1]], before ? before[f[1]] : null, f[2]) + '</dd></div>';
         }).join('') + '</div>' + (weightSeries.length > 1 ? '<div style="max-width:320px">' + gbSpark(weightSeries) + '<div class="cp-hint">Evolución del peso</div></div>' : '') +
-        '<div style="overflow-x:auto"><table class="cp-gb-table"><tr><th>Fecha</th><th class="num">Peso</th><th class="num">Cuello</th><th class="num">Pecho</th><th class="num">Brazo D</th><th class="num">Brazo I</th><th class="num">Cintura</th><th class="num">Cadera</th><th class="num">Pierna D</th><th class="num">Pierna I</th><th></th></tr>' +
-        med.slice(0, 6).map(function (x) {
+        '<div class="cp-gb-scroll"><table class="cp-gb-table" data-tools="medidas"><tr><th>Fecha</th><th class="num">Peso</th><th class="num">Cuello</th><th class="num">Pecho</th><th class="num">Brazo D</th><th class="num">Brazo I</th><th class="num">Cintura</th><th class="num">Cadera</th><th class="num">Pierna D</th><th class="num">Pierna I</th><th></th></tr>' +
+        med.map(function (x) {
           return '<tr><td>' + gbDate(x.fecha) + '</td><td class="num">' + x.pesoLb + '</td><td class="num">' + x.cuello + '</td><td class="num">' + x.pecho + '</td><td class="num">' + x.brazoDer + '</td><td class="num">' +
             x.brazoIzq + '</td><td class="num">' + x.cintura + '</td><td class="num">' + x.cadera + '</td><td class="num">' + x.piernaDer + '</td><td class="num">' + x.piernaIzq + '</td>' +
             '<td class="num"><button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-act="rm-measure" data-id="' + cpEsc(x.medidaId) + '">Quitar</button></td></tr>';
@@ -260,6 +281,10 @@
         kv.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>' +
         (m.notas ? '<p class="cp-hint" style="margin-top:10px">Notas: ' + cpEsc(m.notas) + '</p>' : '') + '</div>' +
       gbFichaRetos(d.ranking) + paymentsHtml + measureHtml + evalHtml + footer;
+    ['pagos', 'medidas'].forEach(function (name) {
+      var table = open.modal.body.querySelector('[data-tools="' + name + '"]');
+      if (table) gbTableTools(table, name + '-' + open.memberId, { search: 'Buscar en ' + name, before: table.parentNode });
+    });
   }
 
   /** Posición del miembro en cada reto en el que participa. */
