@@ -259,12 +259,7 @@ function gbMembersBulkStatus_(ids, estado) {
   if (GB_ESTADOS.indexOf(estado) === -1) throw new Error('Estado no válido.');
   if (!Array.isArray(ids) || !ids.length) throw new Error('No hay miembros seleccionados.');
   if (ids.length > 200) throw new Error('Demasiados miembros a la vez.');
-  var changed = 0;
-  gbWithLock_(function () {
-    ids.forEach(function (id) {
-      if (gbUpdate_('members', String(id), { Estado: estado })) changed++;
-    });
-  });
+  var changed = gbBatchUpdateField_('members', ids, 'Estado', estado);
   log_('miembros', 'OK', { estadoMasivo: estado, cambiados: changed, por: gbCtx_().email });
   return { ok: true, cambiados: changed };
 }
@@ -292,14 +287,7 @@ function gbConfigRules_() {
   };
 }
 
-function gbConfigGetApi_() {
-  var rules = gbConfigRules_();
-  var values = {};
-  Object.keys(rules).forEach(function (key) { values[key] = gbConfigGet_(key, ''); });
-  return { ok: true, valores: values, reglas: rules };
-}
-
-function gbConfigSetApi_(key, value) {
+function gbConfigValidate_(key, value) {
   var rule = gbConfigRules_()[key];
   if (!rule) throw new Error('Ese ajuste no se puede cambiar desde el panel.');
   var v = String(value == null ? '' : value).trim();
@@ -317,8 +305,51 @@ function gbConfigSetApi_(key, value) {
   } else if (!v) {
     throw new Error(rule.label + ': no puede estar vacío.');
   }
+  return v;
+}
 
+function gbConfigGetApi_() {
+  var rules = gbConfigRules_();
+  var values = {};
+  Object.keys(rules).forEach(function (key) { values[key] = gbConfigGet_(key, ''); });
+  return { ok: true, valores: values, reglas: rules };
+}
+
+function gbConfigSetApi_(key, value) {
+  var v = gbConfigValidate_(key, value);
   gbConfigSet_(key, v);
   if (key === 'hora_diaria' && gbTriggersInstalled_()) gbInstallTriggers_();
   return { ok: true, clave: key, valor: v };
+}
+
+/** Guarda varias claves de configuración en un solo viaje al servidor. */
+function gbConfigSetManyApi_(entries) {
+  if (!entries || typeof entries !== 'object') throw new Error('No hay cambios.');
+  var pairs = [];
+  var errors = {};
+  var changedHour = false;
+  Object.keys(entries).forEach(function (key) {
+    try {
+      var v = gbConfigValidate_(key, entries[key]);
+      pairs.push([key, v]);
+      if (key === 'hora_diaria') changedHour = true;
+    } catch (e) {
+      errors[key] = e && e.message ? e.message : String(e);
+    }
+  });
+  if (pairs.length) {
+    gbConfigSetMany_(pairs);
+    if (changedHour && gbTriggersInstalled_()) gbInstallTriggers_();
+  }
+  return { ok: Object.keys(errors).length === 0, guardados: pairs.length, errors: errors };
+}
+
+/** Devuelve todo lo que necesita la pestaña Ajustes en una sola llamada al servidor. */
+function gbSettingsOverview_() {
+  return {
+    ok: true,
+    status: gbAutomationStatus_(),
+    devices: gbDevicesList_(),
+    config: gbConfigGetApi_()
+  };
 }

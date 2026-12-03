@@ -100,7 +100,12 @@
     }, { passive: true });
 
     setActiveLink('top');
-    checkAdminNavbarAccess();
+    // Diferir la verificación de admin para no competir con el primer pintado ni las imágenes.
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(checkAdminNavbarAccess, { timeout: 1500 });
+    } else {
+      window.setTimeout(checkAdminNavbarAccess, 150);
+    }
   }
 
   function getAdminNavUrl() {

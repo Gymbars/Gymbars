@@ -42,7 +42,7 @@
   // WhatsApp no tiene costo: cada mensaje queda listo con su texto y enlace; la persona
   // del gimnasio toca «Abrir WhatsApp», envía y marca «Ya lo envié». Los correos salen solos.
 
-  var GBMS = { seq: 0, query: '', items: [], total: 0, counts: { Pendiente: 0, Enviado: 0, Error: 0, Descartado: 0 }, loadedWithQuery: false };
+  var GBMS = { seq: 0, query: '', items: [], total: 0, counts: { Pendiente: 0, Enviado: 0, Error: 0, Descartado: 0 }, loadedWithQuery: false, at: 0, filterKey: '' };
 
   (function fillTypes() {
     var sel = document.getElementById('gb-ms-tipo');
@@ -51,7 +51,14 @@
     });
   })();
 
-  function gbShowMessages() { gbLoadMessages(); }
+  function gbShowMessages() {
+    var key = document.getElementById('gb-ms-estado').value + '|' + document.getElementById('gb-ms-tipo').value + '|' + document.getElementById('gb-ms-canal').value + '|' + GBMS.query.trim();
+    if (GBMS.at && GBMS.filterKey === key && (Date.now() - GBMS.at) < 30000) {
+      gbRenderMessages();
+      return;
+    }
+    gbLoadMessages();
+  }
 
   function gbIndexMessage_(m) {
     m._h = gbNorm([m.mensajeId, m.memberId, m.nombre, m.para, m.asunto, m.texto, GB_TIPOS[m.tipo] || m.tipo, m.tipo].join(' '));
@@ -115,6 +122,8 @@
       GBMS.total = r.total || 0;
       GBMS.counts = r.counts || GBMS.counts;
       GBMS.loadedWithQuery = !!q;
+      GBMS.at = Date.now();
+      GBMS.filterKey = filters.estado + '|' + filters.tipo + '|' + filters.canal + '|' + q;
       gbUpdateMessageBadge(r.counts.Pendiente);
       gbRenderMessages();
     });
@@ -132,19 +141,27 @@
     function () { gbLoadMessages(); },
     function () { gbLoadMessages(); });
 
-  // Al enviar o descartar, la tarjeta sale al instante (sin esperar la recarga) y la lista se actualiza por detrás.
+  // Al enviar o descartar, actualizamos la lista y los contadores al instante sin otro viaje innecesario al servidor.
   gbBindMessageCards(document.getElementById('gb-ms-list'), function (updated, act, id) {
-    var list = document.getElementById('gb-ms-list');
-    var filter = document.getElementById('gb-ms-estado').value;
-    var card = list.querySelector('[data-msg="' + id + '"]');
-    if (card && filter && updated && updated.estado !== filter) {
-      card.remove();
-      var badge = document.querySelector('.cp-nav-item[data-tab="mensajes"] .cp-gb-count');
-      var left = list.querySelectorAll('.cp-gb-msg').length;
-      if (filter === 'Pendiente' && badge && badge.textContent && !isNaN(Number(badge.textContent))) gbUpdateMessageBadge(Math.max(0, Number(badge.textContent) - 1));
-      if (!left) list.innerHTML = '<div class="cp-empty"><strong>No hay mensajes</strong></div>';
+    var prev = null;
+    GBMS.items = GBMS.items.filter(function (item) {
+      if (item.mensajeId === id) { prev = item; return false; }
+      return true;
+    });
+    if (prev && updated && prev.estado !== updated.estado) {
+      if (GBMS.counts[prev.estado] > 0) GBMS.counts[prev.estado]--;
+      if (GBMS.counts[updated.estado] !== undefined) GBMS.counts[updated.estado]++;
     }
-    gbLoadMessages();
+    var filter = document.getElementById('gb-ms-estado').value;
+    if (updated && (!filter || updated.estado === filter)) {
+      GBMS.items.unshift(gbIndexMessage_(updated));
+    } else if (GBMS.total > 0) {
+      GBMS.total--;
+    }
+    gbUpdateMessageBadge(GBMS.counts.Pendiente);
+    gbRenderMessages();
+    GBMS.at = Date.now();
+    if (act === 'retry') gbLoadMessages();
   });
   ['gb-ms-estado', 'gb-ms-tipo', 'gb-ms-canal'].forEach(function (id) {
     document.getElementById(id).addEventListener('change', gbLoadMessages);
@@ -156,6 +173,7 @@
   // ---------- Contador en el menú ----------
 
   function gbUpdateMessageBadge(count) {
+    gbViewSet('badge', count || 0);
     var btn = document.querySelector('.cp-nav-item[data-tab="mensajes"]');
     if (!btn) return;
     var badge = btn.querySelector('.cp-gb-count');
@@ -164,8 +182,9 @@
     badge.hidden = !count;
   }
 
-  function gbRefreshMessageBadge() {
-    gbCall('messages.list', [{ estado: 'Pendiente', limit: 1 }], function (r) { gbUpdateMessageBadge(r.counts.Pendiente); },
+  function gbRefreshMessageBadge(force) {
+    if (!force && gbViewGet('badge', 30000) !== null) return;
+    gbCall('messages.list', [{ estado: 'Pendiente', countsOnly: true }], function (r) { gbUpdateMessageBadge(r.counts.Pendiente); },
       { fail: function () { /* el contador no es crítico */ } });
   }
 

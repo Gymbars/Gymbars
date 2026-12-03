@@ -332,12 +332,15 @@ function gbHealth_() {
 function gbPublicRoute_(e) {
   var p = e && e.parameter;
   if (!p || !(p.comprobante || p.reporte || p.carnet)) return null;
-  try {
-    if (p.comprobante) return gbVoucherPage_(p.comprobante);
-    if (p.reporte) return gbReportPage_(p.reporte, p.m, p.r, p.s);
-    return gbCarnetPage_(p.carnet);
-  } catch (err) {
-    try { log_('paginas', 'ERROR', String(err && err.message || err).substring(0, 200)); } catch (_) {}
-    return gbInvalidLinkPage_();
-  }
+  var runner = function () {
+    try {
+      if (p.comprobante) return gbVoucherPage_(p.comprobante);
+      if (p.reporte) return gbReportPage_(p.reporte, p.m, p.r, p.s);
+      return gbCarnetPage_(p.carnet);
+    } catch (err) {
+      try { log_('paginas', 'ERROR', String(err && err.message || err).substring(0, 200)); } catch (_) {}
+      return gbInvalidLinkPage_();
+    }
+  };
+  return typeof gbWithRequestCache_ === 'function' ? gbWithRequestCache_(runner) : runner();
 }

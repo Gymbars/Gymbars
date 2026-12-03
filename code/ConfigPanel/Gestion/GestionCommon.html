@@ -21,6 +21,7 @@
   var GB_READ_ACTIONS = {
     'members.search': 1, 'members.get': 1, 'messages.list': 1, 'attendance.today': 1, 'attendance.history': 1,
     'progress.overview': 1, 'automation.status': 1, 'automation.review': 1, 'devices.list': 1, 'config.get': 1,
+    'settings.overview': 1,
     'templates.list': 1, 'evaluations.catalog': 1, 'measurements.prefill': 1, 'wallet.carnet': 1,
     'rankings.attendance': 1, 'challenges.list': 1, 'challenges.get': 1, 'dropins.people': 1,
     'finances.overview': 1, 'products.list': 1
@@ -52,6 +53,23 @@
   // no hay una llamada al servidor por cada letra, así que la búsqueda es inmediata aunque el servidor tarde.
 
   GB.members = { items: null, total: 0, at: 0, waiting: null };
+  GB.views = {};
+
+  function gbViewGet(key, maxAgeMs) {
+    var entry = GB.views[key];
+    if (!entry) return null;
+    if (maxAgeMs && (Date.now() - entry.at) > maxAgeMs) return null;
+    return entry.data;
+  }
+
+  function gbViewSet(key, data) {
+    GB.views[key] = { data: data, at: Date.now() };
+  }
+
+  function gbInvalidateViews(keys) {
+    if (!keys) { GB.views = {}; return; }
+    keys.forEach(function (k) { delete GB.views[k]; });
+  }
 
   /** Minúsculas y sin tildes (igual que gbSearchText_ en el servidor). */
   function gbNorm(value) {
@@ -59,7 +77,10 @@
   }
 
   /** Marca la lista como vieja para que se vuelva a pedir (tras guardar un pago, editar un miembro…). */
-  function gbInvalidateMembers() { GB.members.at = 0; }
+  function gbInvalidateMembers() {
+    GB.members.at = 0;
+    gbInvalidateViews(['progress', 'finances', 'settings', 'badge']);
+  }
 
   /**
    * Entrega la lista de miembros a cb. Si ya hay una en memoria la entrega al instante y, si tiene más de

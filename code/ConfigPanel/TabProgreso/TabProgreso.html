@@ -5,11 +5,19 @@
   // ===  Progreso: panorama del día  ===========================
   // ============================================================
 
-  function gbShowProgress() {
+  function gbShowProgress(force) {
     var root = document.getElementById('gb-progress');
+    var cached = !force ? gbViewGet('progress', 30000) : null;
+    if (cached) {
+      root.setAttribute('data-loaded', '1');
+      gbRenderProgress(cached);
+      gbRefreshMessageBadge();
+      return;
+    }
     if (!root.getAttribute('data-loaded')) root.innerHTML = gbSkeleton(6);
     gbCall('progress.overview', [], function (overview) {
       root.setAttribute('data-loaded', '1');
+      gbViewSet('progress', overview);
       gbRenderProgress(overview);
     });
     gbRefreshMessageBadge();

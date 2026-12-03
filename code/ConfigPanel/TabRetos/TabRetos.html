@@ -24,15 +24,23 @@
   // Cuenta el MEJOR puntaje de cada miembro. «Gana el mayor» (dominadas, repeticiones, segundos de plancha)
   // o «gana el menor» (tiempo en completar un circuito). Los 3 mejores de cada reto activo salen en Progreso.
 
-  var GBRT = { items: null, open: null };
+  var GBRT = { items: null, open: null, at: 0, dirty: false };
 
-  function gbShowChallenges() { gbLoadChallenges(); }
+  function gbShowChallenges() {
+    if (GBRT.items && GBRT.at && (Date.now() - GBRT.at) < 30000) {
+      gbRenderChallenges();
+      return;
+    }
+    gbLoadChallenges();
+  }
 
   function gbLoadChallenges() {
     var list = document.getElementById('gb-rt-list');
     if (!GBRT.items) list.innerHTML = gbSkeleton(4);
     gbCall('challenges.list', [], function (r) {
       GBRT.items = r.items;
+      GBRT.at = Date.now();
+      GBRT.dirty = false;
       gbRenderChallenges();
     });
   }
@@ -193,7 +201,10 @@
 
   function gbOpenChallenge(retoId) {
     var modal = gbModal({ title: 'Reto', size: 'lg', autofocus: false, body: gbSkeleton(6),
-      onClose: function () { GBRT.open = null; } });
+      onClose: function () {
+        GBRT.open = null;
+        if (GBRT.dirty) { GBRT.dirty = false; gbLoadChallenges(); }
+      } });
     GBRT.open = { retoId: retoId, modal: modal, data: null };
     gbReloadChallenge();
     modal.el.addEventListener('click', gbChallengeClick);
@@ -238,22 +249,27 @@
     var btn = e.target.closest('[data-rt-act]');
     if (!btn || !GBRT.open || !GBRT.open.data) return;
     var c = GBRT.open.data.reto, act = btn.getAttribute('data-rt-act');
-    if (act === 'score') gbScoreForm(c, gbReloadChallenge);
-    else if (act === 'edit') gbChallengeForm(c, function () { gbReloadChallenge(); });
+    if (act === 'score') gbScoreForm(c, function () { GBRT.dirty = true; GBRT.at = 0; gbInvalidateViews(['progress']); gbReloadChallenge(); });
+    else if (act === 'edit') gbChallengeForm(c, function () { GBRT.dirty = true; GBRT.at = 0; gbInvalidateViews(['progress']); gbReloadChallenge(); });
     else if (act === 'status') {
       gbCall('challenges.setStatus', [c.retoId, btn.getAttribute('data-to')], function () {
         cpToast(btn.getAttribute('data-to') === 'Cerrado' ? 'Reto cerrado: ya no sale en Progreso.' : 'Reto reabierto.', 'ok');
-        gbReloadChallenge(); gbLoadChallenges();
+        GBRT.dirty = true; GBRT.at = 0; gbInvalidateViews(['progress']);
+        gbReloadChallenge();
       });
     } else if (act === 'rm-score') {
       gbConfirm('¿Quitar este puntaje?', { title: 'Quitar puntaje', okLabel: 'Quitar', danger: true }, function () {
-        gbCall('challenges.removeScore', [btn.getAttribute('data-id')], function () { gbReloadChallenge(); gbLoadChallenges(); });
+        gbCall('challenges.removeScore', [btn.getAttribute('data-id')], function () {
+          GBRT.dirty = true; GBRT.at = 0; gbInvalidateViews(['progress']);
+          gbReloadChallenge();
+        });
       });
     } else if (act === 'delete') {
       gbConfirm('Se borrará el reto «' + c.nombre + '» y todos sus puntajes. No se puede deshacer. Si solo terminó, mejor ciérralo.',
         { title: 'Eliminar reto', okLabel: 'Eliminar', danger: true }, function () {
         gbCall('challenges.delete', [c.retoId], function () {
           cpToast('Reto eliminado.', 'ok');
+          GBRT.dirty = false; GBRT.at = 0; gbInvalidateViews(['progress']);
           GBRT.open.modal.close();
           gbLoadChallenges();
         });

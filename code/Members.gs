@@ -35,8 +35,10 @@ function gbLastPaymentMap_(payments) {
 }
 
 /** Datos de un miembro listos para el navegador (sin token QR). */
-function gbMemberView_(m) {
-  var full = gbIsAdmin_();
+function gbMemberView_(m, ctx) {
+  var full = ctx ? ctx.full : gbIsAdmin_();
+  var today = ctx ? ctx.today : gbToday_();
+  var countryCode = ctx ? ctx.countryCode : gbConfigGet_('pais_codigo', GB_DEFAULT_COUNTRY_CODE);
   return {
     memberId: String(m.MemberID),
     dpi: full ? String(m.DPI) : '',
@@ -45,9 +47,9 @@ function gbMemberView_(m) {
     apellidos: String(m.Apellidos),
     nombre: gbFullName_(m),
     fechaNacimiento: gbFmtDate_(m.FechaNacimiento),
-    edad: gbAge_(m.FechaNacimiento, gbToday_()),
+    edad: gbAge_(m.FechaNacimiento, today),
     telefono: String(m.Telefono),
-    telefonoWa: gbWaPhone_(m.Telefono, gbConfigGet_('pais_codigo', GB_DEFAULT_COUNTRY_CODE)),
+    telefonoWa: gbWaPhone_(m.Telefono, countryCode),
     correo: String(m.Correo || ''),
     genero: String(m.Genero),
     mensualidad: Number(m.Mensualidad) || 0,
@@ -83,6 +85,12 @@ function gbMembersSearch_(query, filters) {
   var lastPay = gbLastPaymentMap_();
   var words = gbSearchText_(query).split(/\s+/).filter(Boolean);
 
+  var viewCtx = {
+    full: gbIsAdmin_(),
+    today: today,
+    countryCode: gbConfigGet_('pais_codigo', GB_DEFAULT_COUNTRY_CODE)
+  };
+
   var items = [];
   members.forEach(function (m) {
     if (filters.estado && m.Estado !== filters.estado) return;
@@ -95,7 +103,7 @@ function gbMembersSearch_(query, filters) {
     var status = gbPaymentStatus_(m, lastPay[m.MemberID], today, options);
     if (filters.pago && status.code !== filters.pago) return;
 
-    var view = gbMemberView_(m);
+    var view = gbMemberView_(m, viewCtx);
     view.pago = status;
     view.ultimoPago = lastPay[m.MemberID] ? gbFmtDate_(lastPay[m.MemberID]) : '';
     items.push(view);

@@ -290,12 +290,18 @@ function gbMessagesList_(filters) {
   filters = filters || {};
   var estado = filters.estado === undefined ? 'Pendiente' : filters.estado;
   var words = gbSearchText_(filters.query).split(/\s+/).filter(Boolean);
-  var names = {};
-  gbList_('members').forEach(function (m) { names[m.MemberID] = gbFullName_(m); });
 
   var all = gbList_('messages');
   var counts = { Pendiente: 0, Enviado: 0, Descartado: 0, Error: 0 };
   all.forEach(function (m) { if (counts[m.Estado] !== undefined) counts[m.Estado]++; });
+
+  // Para el contador del menú (countsOnly), no hace falta leer la pestaña Miembros.
+  if (filters.countsOnly) {
+    return { items: [], total: counts[estado] || 0, counts: counts };
+  }
+
+  var names = {};
+  gbList_('members').forEach(function (m) { names[m.MemberID] = gbFullName_(m); });
 
   var rows = all.filter(function (m) {
     if ((estado && m.Estado !== estado) || (filters.tipo && m.Tipo !== filters.tipo) ||
@@ -423,6 +429,7 @@ function gbTemplateSave_(input) {
     var width = Math.max(sheet.getLastColumn(), spec.headers.length);
     sheet.getRange(row, 1, 1, width).setValues([gbRowArray_(spec, map, width,
       { Tipo: type, Canal: channel, Asunto: String(input.asunto || '').trim(), Texto: text })]);
+    if (typeof gbInvalidateTableLists_ === 'function') gbInvalidateTableLists_('templates');
     return { ok: true, tipo: type, canal: channel };
   });
 }

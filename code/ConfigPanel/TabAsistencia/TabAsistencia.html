@@ -83,7 +83,7 @@
 
   function gbShowAttendance() {
     gbRefreshMessageBadge();
-    gbLoadAttendance();
+    if (!gbViewGet('attendance', 20000)) gbLoadAttendance();
     // Se actualiza sola cada 30 s mientras esta pestaña esté abierta (el tablet registra visitas todo el día).
     if (GBA.timer) clearInterval(GBA.timer);
     GBA.timer = setInterval(function () {
@@ -98,6 +98,7 @@
     var list = document.getElementById('gb-a-list');
     if (!silent && !list.getAttribute('data-loaded')) list.innerHTML = gbSkeleton(5);
     gbCall('attendance.today', [], function (r) {
+      gbViewSet('attendance', r);
       list.setAttribute('data-loaded', '1');
       var v = r.visitantes || { items: [], total: 0, monto: null };
       document.getElementById('gb-a-stats').innerHTML =
@@ -282,10 +283,11 @@
       title: 'Inscribir visitante como miembro',
       onSaved: function () {
         gbInvalidateVisitors();
+        gbInvalidateViews(['attendance', 'progress']);
         var vq = document.getElementById('gb-a-vq');
         if (vq) { vq.value = ''; document.getElementById('gb-a-vq-clear').hidden = true; }
         document.getElementById('gb-a-v-results').innerHTML = '';
-        gbGetMembers(function () { gbLoadAttendance(true); }, { force: true });
+        gbLoadAttendance(true);
       }
     });
   }

@@ -82,6 +82,7 @@ function gbEnsureProductsSeeded_() {
     var sheet = gbSheet_('products');
     if (sheet.getLastRow() <= 1 && typeof gbProductSeed_ === 'function') {
       gbSeedIfEmpty_(ss_(), gbSpec_('products'), gbProductSeed_());
+      if (typeof gbInvalidateTableLists_ === 'function') gbInvalidateTableLists_('products');
       rows = gbList_('products');
     }
   }

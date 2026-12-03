@@ -7,8 +7,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://lh3.googleusercontent.com">
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet"></noscript>
   <?!= include('ConfigPanel/ConfigPanelStyles') ?>
 </head>
 
@@ -422,9 +424,15 @@
       if (!CP_TABS[start] || (CP_TABS[start].role === 'admin' && CP.role !== 'Admin')) start = 'progreso';
       CP_START_TAB = start;
 
-      // Los datos del sitio web solo los lee (y los necesita) un Admin.
-      if (CP.role === 'Admin') cpLoadData();
-      else cpSwitchTab(start, true);
+      // Carga diferida: si entramos a una pestaña de gestión (Progreso, Miembros…),
+      // no bloqueamos el arranque esperando los datos del sitio web (cpGetData).
+      if (CP.role === 'Admin' && CP_SITE_TABS[start]) {
+        cpLoadData(start);
+      } else {
+        cpSetBooting(true);
+        cpSwitchTab(start, true);
+        if (CPL.pending === 0) cpSetBooting(false);
+      }
     }
 
     /**
@@ -577,22 +585,33 @@
       window.location.reload();
     }
 
-    function cpLoadData() {
+    var CP_SITE_TABS = {
+      sitio: 1, imagenes: 1, carrusel: 1, caracteristicas: 1,
+      programas: 1, horario: 1, redes: 1, sistema: 1
+    };
+
+    function cpLoadData(targetTab) {
+      if (CP.siteLoading) return;
+      CP.siteLoading = true;
+      var dest = targetTab || CP_START_TAB || 'sitio';
       cpSetBooting(true);
       cpBusy(true);
       google.script.run
         .withSuccessHandler(function (data) {
+          CP.siteLoading = false;
+          CP.siteLoaded = true;
           cpBusy(false);
           try {
             cpApplyData(data);
             cpSetBooting(false);
-            cpSwitchTab(CP_START_TAB || 'sitio', true);
+            cpSwitchTab(dest, true);
           } catch (err) {
             cpSetBooting(false);
             cpFatal(err);
           }
         })
         .withFailureHandler(function (err) {
+          CP.siteLoading = false;
           cpBusy(false);
           cpSetBooting(false);
           if (cpHandleAuthError(err && err.message)) return;
@@ -772,6 +791,12 @@
 
       document.getElementById('cp-body').scrollTop = 0;
       cpRefreshDirtyUi();
+
+      // Las pestañas del sitio web cargan cpGetData bajo demanda la primera vez que se abren.
+      if (CP_SITE_TABS[tab] && !CP.siteLoaded) {
+        cpLoadData(tab);
+        return;
+      }
 
       // Las pestañas de gestión cargan sus datos al abrirse (no todo de golpe).
       if (config.onShow && typeof window[config.onShow] === 'function') window[config.onShow]();
@@ -1029,6 +1054,7 @@
         var bar = document.getElementById('cp-progress');
         if (bar) bar.classList.remove('is-on');
         Array.prototype.forEach.call(document.querySelectorAll('.cp-save-btn'), function (b) { b.disabled = false; });
+        if (CP.booting && !CP.siteLoading) cpSetBooting(false);
       }
     }
 
@@ -1302,7 +1328,10 @@
       return cpPrepareUpload(file).then(function (payload) {
         return new Promise(function (resolve, reject) {
           google.script.run
-            .withSuccessHandler(resolve)
+            .withSuccessHandler(function (res) {
+              if (typeof cpInvalidatePickerCache === 'function') cpInvalidatePickerCache();
+              resolve(res);
+            })
             .withFailureHandler(function (err) {
               if (cpHandleAuthError(err && err.message)) return;
               reject(new Error(err && err.message ? err.message : 'No se pudo subir la imagen.'));

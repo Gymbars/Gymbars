@@ -98,7 +98,7 @@ function gbUsuarios_() {
 
 /**
  * Rol de un correo ('Admin', 'Coach' o '' si no tiene acceso).
- * Resultado en caché 60 s para no consultar permisos de Drive en cada llamada.
+ * Resultado en caché 5 min para no consultar permisos de Drive en cada llamada.
  */
 function gbResolveRole_(email) {
   email = gbNormEmail_(email);
@@ -111,7 +111,7 @@ function gbResolveRole_(email) {
   if (cached !== null) return cached === '-' ? '' : cached;
 
   var role = gbResolveRoleUncached_(email);
-  cache.put(key, role || '-', 60);
+  cache.put(key, role || '-', 300);
   return role;
 }
 
@@ -151,6 +151,12 @@ function gbResolveRoleUncached_(email) {
 // ===  Sesión  ===============================================
 // ============================================================
 
+/** Clave corta en CacheService para una sesión (evita leer PropertiesService en cada gbApi). */
+function gbSessionCacheKey_(token) {
+  return 'GB_SESS_' + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token))).substring(0, 24);
+}
+
 /**
  * Valida al usuario de la llamada actual.
  *
@@ -177,20 +183,43 @@ function gbAuth_(token) {
     return { ok: false, needLogin: true, error: 'Sesión no válida. Inicia sesión con Google.' };
   }
 
-  var props = PropertiesService.getScriptProperties();
-  var raw = props.getProperty(GB_SESSION_PREFIX + token);
+  var cache = null;
+  var cacheKey = '';
+  var raw = null;
+  var fromCache = false;
+  try {
+    cache = CacheService.getScriptCache();
+    cacheKey = gbSessionCacheKey_(token);
+    raw = cache.get(cacheKey);
+    if (raw) fromCache = true;
+  } catch (_) {}
+
+  var props = null;
   if (!raw) {
-    return { ok: false, needLogin: true, error: 'Sesión expirada o no válida. Inicia sesión con Google.' };
+    props = PropertiesService.getScriptProperties();
+    raw = props.getProperty(GB_SESSION_PREFIX + token);
+    if (!raw) {
+      return { ok: false, needLogin: true, error: 'Sesión expirada o no válida. Inicia sesión con Google.' };
+    }
   }
 
   var session;
   try { session = JSON.parse(raw); } catch (_) {
+    if (fromCache && cache && cacheKey) { try { cache.remove(cacheKey); } catch (__) {} }
     return { ok: false, needLogin: true, error: 'Error al validar la sesión.' };
   }
 
   if (!session || Date.now() > Number(session.expiry)) {
-    props.deleteProperty(GB_SESSION_PREFIX + token);
+    (props || PropertiesService.getScriptProperties()).deleteProperty(GB_SESSION_PREFIX + token);
+    if (cache && cacheKey) { try { cache.remove(cacheKey); } catch (_) {} }
     return { ok: false, needLogin: true, error: 'Sesión expirada.' };
+  }
+
+  if (!fromCache && cache && cacheKey) {
+    try {
+      var ttl = Math.min(300, Math.max(10, Math.floor((Number(session.expiry) - Date.now()) / 1000)));
+      cache.put(cacheKey, raw, ttl);
+    } catch (_) {}
   }
 
   var email = gbNormEmail_(session.email);

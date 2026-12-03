@@ -89,6 +89,8 @@ function gbModuleActions_(ADMIN, ANY) {
 
     // --- Configuración ---
     'config.get':            { roles: ADMIN, fn: gbConfigGetApi_ },
-    'config.set':            { roles: ADMIN, fn: gbConfigSetApi_ }
+    'config.set':            { roles: ADMIN, fn: gbConfigSetApi_ },
+    'config.setMany':        { roles: ADMIN, fn: gbConfigSetManyApi_ },
+    'settings.overview':     { roles: ADMIN, fn: gbSettingsOverview_ }
   };
 }

@@ -193,13 +193,13 @@ function gbArchiveStale_() {
   return gbWithLock_(function () {
     var todayDate = gbParseDate_(gbToday_());
     var lastPay = gbLastPaymentMap_(), lastAtt = gbLastAttendanceMap_(), lastMeas = gbLastMeasurementMap_();
-    var changed = 0;
+    var staleIds = [];
     gbList_('members', function (m) { return m.Estado === 'Activo'; }).forEach(function (m) {
       if (gbIsStale_(gbDaysSinceActivity_(m, lastPay, lastAtt, lastMeas, todayDate), limit)) {
-        gbUpdate_('members', m.MemberID, { Estado: 'Inactivo' });
-        changed++;
+        staleIds.push(m.MemberID);
       }
     });
+    var changed = staleIds.length ? gbBatchUpdateField_('members', staleIds, 'Estado', 'Inactivo') : 0;
     log_('miembros', 'INFO', 'Archivados por ' + limit + ' días sin actividad: ' + changed);
     return { ok: true, cambiados: changed, dias: limit };
   });

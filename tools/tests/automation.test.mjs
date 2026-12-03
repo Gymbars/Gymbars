@@ -1064,3 +1064,38 @@ test('finanzas y productos: agua Q3 / 2xQ5, snacks Q10 y Q15, stock opcional, ga
   assert.equal(ov.neto, 156);
   assert.equal(ov.hoy.neto, 156);
 });
+
+test('rendimiento: settings.overview, config.setMany, countsOnly y caché por ejecución', () => {
+  const h = env();
+  const m1 = h.addMember({ Nombres: 'Uno', Apellidos: 'Test', DPI: '1111111111111', Telefono: '55551111' });
+  const m2 = h.addMember({ Nombres: 'Dos', Apellidos: 'Test', DPI: '2222222222222', Telefono: '55552222' });
+  h.admin('payments.register', { memberId: m1.MemberID, monto: 150, fecha: ymd(today()) });
+
+  // settings.overview reúne estado, tablets y configuración en una sola llamada
+  const ov = h.plain(h.admin('settings.overview'));
+  assert.equal(ov.ok, true);
+  assert.equal(ov.status.ok, true);
+  assert.equal(ov.status.pendientes, 1);
+  assert.equal(Array.isArray(ov.devices.items), true);
+  assert.equal(ov.config.valores.dias_gracia, '3');
+
+  // config.setMany guarda múltiples claves de una vez y reporta errores individuales
+  const saved = h.plain(h.admin('config.setMany', { dias_gracia: '7', precio_visita: '15', hora_diaria: '99' }));
+  assert.equal(saved.ok, false);
+  assert.equal(saved.guardados, 2);
+  assert.ok(saved.errors.hora_diaria);
+  const cfg = h.plain(h.admin('config.get'));
+  assert.equal(cfg.valores.dias_gracia, '7');
+  assert.equal(cfg.valores.precio_visita, '15');
+
+  // messages.list con countsOnly devuelve conteos sin leer la pestaña Miembros
+  const counts = h.plain(h.admin('messages.list', { estado: 'Pendiente', countsOnly: true }));
+  assert.equal(counts.counts.Pendiente, 1);
+  assert.deepEqual(counts.items, []);
+
+  // members.bulkStatus usa actualización en lote (gbBatchUpdateField_)
+  const bulk = h.plain(h.admin('members.bulkStatus', [m1.MemberID, m2.MemberID], 'Inactivo'));
+  assert.equal(bulk.cambiados, 2);
+  const search = h.plain(h.admin('members.search', '', { estado: 'Inactivo' }));
+  assert.equal(search.total, 2);
+});

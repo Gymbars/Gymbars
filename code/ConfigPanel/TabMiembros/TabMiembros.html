@@ -514,14 +514,14 @@
   ];
 
   function gbMeasureForm(m) {
-    gbCall('measurements.prefill', [m.memberId], function (r) {
-      var last = r.ultima || {};
+    function openWith(ultima) {
+      var last = ultima || {};
       var body = '<div class="cp-gb-form">' +
         gbField({ name: 'fecha', label: 'Fecha', type: 'date', value: gbToday(), wide: true }) +
         GB_MEASURES.map(function (f) {
           return gbField({ name: f[0], label: f[1], value: last[f[0]] === undefined ? '' : last[f[0]], attrs: 'inputmode="decimal" autocomplete="off"' });
         }).join('') + '</div>' +
-        '<p class="cp-hint" style="margin-top:12px">' + (r.ultima ? 'Se precargaron las medidas del ' + gbDate(last.fecha) + ' para que solo cambies lo que varió.' : 'Primer registro de medidas de este miembro.') + '</p>';
+        '<p class="cp-hint" style="margin-top:12px">' + (ultima ? 'Se precargaron las medidas del ' + gbDate(last.fecha) + ' para que solo cambies lo que varió.' : 'Primer registro de medidas de este miembro.') + '</p>';
 
       gbModal({
         title: 'Registrar medidas · ' + m.nombre, body: body,
@@ -541,7 +541,14 @@
           } }
         ]
       });
-    });
+    }
+
+    // Si la ficha ya está abierta con sus medidas cargadas, precargamos al instante sin viaje al servidor.
+    if (GBM.open && GBM.open.memberId === m.memberId && GBM.open.data && Array.isArray(GBM.open.data.medidas)) {
+      openWith(GBM.open.data.medidas[0] || null);
+      return;
+    }
+    gbCall('measurements.prefill', [m.memberId], function (r) { openWith(r.ultima || null); });
   }
 
   // ---------- Formulario: evaluación ----------

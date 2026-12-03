@@ -60,28 +60,31 @@ function gbActions_() {
  * @return {*}
  */
 function gbApi(token, action, args) {
-  var auth = gbAuth_(token);
-  if (!auth.ok) {
-    gbWarnOnce_('denied', 'Llamada rechazada a gbApi (' + String(action).substring(0, 40) + '): ' + (auth.error || 'sin sesión'));
-    throw new Error('AUTH: ' + (auth.error || 'No autorizado.'));
-  }
+  var runner = function () {
+    var auth = gbAuth_(token);
+    if (!auth.ok) {
+      gbWarnOnce_('denied', 'Llamada rechazada a gbApi (' + String(action).substring(0, 40) + '): ' + (auth.error || 'sin sesión'));
+      throw new Error('AUTH: ' + (auth.error || 'No autorizado.'));
+    }
 
-  var name = String(action == null ? '' : action);
-  var registry = gbActions_();
-  if (!Object.prototype.hasOwnProperty.call(registry, name)) {
-    throw new Error('Acción no disponible: ' + name.substring(0, 60));
-  }
+    var name = String(action == null ? '' : action);
+    var registry = gbActions_();
+    if (!Object.prototype.hasOwnProperty.call(registry, name)) {
+      throw new Error('Acción no disponible: ' + name.substring(0, 60));
+    }
 
-  var def = registry[name];
-  if (def.roles.indexOf(auth.role) === -1) {
-    // PERM: la sesión es válida pero el rol no alcanza (el panel muestra el aviso sin cerrar sesión).
-    throw new Error('PERM: Tu rol (' + auth.role + ') no tiene permiso para esta acción.');
-  }
+    var def = registry[name];
+    if (def.roles.indexOf(auth.role) === -1) {
+      // PERM: la sesión es válida pero el rol no alcanza (el panel muestra el aviso sin cerrar sesión).
+      throw new Error('PERM: Tu rol (' + auth.role + ') no tiene permiso para esta acción.');
+    }
 
-  GB_CTX_ = { email: auth.email, role: auth.role, method: auth.method };
-  try {
-    return def.fn.apply(null, Array.isArray(args) ? args : []);
-  } finally {
-    GB_CTX_ = null;
-  }
+    GB_CTX_ = { email: auth.email, role: auth.role, method: auth.method };
+    try {
+      return def.fn.apply(null, Array.isArray(args) ? args : []);
+    } finally {
+      GB_CTX_ = null;
+    }
+  };
+  return typeof gbWithRequestCache_ === 'function' ? gbWithRequestCache_(runner) : runner();
 }

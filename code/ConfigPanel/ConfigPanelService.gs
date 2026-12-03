@@ -246,7 +246,14 @@ function cpGoogleAuthResultPage_(result) {
 }
 
 function cpLogoutAdmin(token) {
-  if (token) PropertiesService.getScriptProperties().deleteProperty('CP_SESSION_' + token);
+  if (token) {
+    PropertiesService.getScriptProperties().deleteProperty('CP_SESSION_' + token);
+    try {
+      if (typeof gbSessionCacheKey_ === 'function') {
+        CacheService.getScriptCache().remove(gbSessionCacheKey_(token));
+      }
+    } catch (_) {}
+  }
   return { success: true };
 }
 
@@ -436,7 +443,11 @@ function cpReadProgramDetail_() {
 function cpReadSchedule_() {
   var groups = [];
   var byDay = {};
-  var site = readSite_();
+  var site = {};
+  cpRows_(SHEETS.site).forEach(function (row) {
+    var k = cpText_(row[0]);
+    if (k) site[k] = cpText_(row[1]);
+  });
 
   cpRows_(SHEETS.schedule).forEach(function (row) {
     var day = cpText_(row[0]);
@@ -479,8 +490,15 @@ function cpReadSocial_() {
 
 /** @return {Array<Object>} */
 function cpReadLog_() {
-  var rows = cpRows_(SHEETS.log);
-  return rows.slice(-20).reverse().map(function (row) {
+  var sheet = cpSpreadsheet_().getSheetByName(SHEETS.log);
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var startRow = Math.max(2, lastRow - 19);
+  var count = lastRow - startRow + 1;
+  var cols = Math.min(Math.max(sheet.getLastColumn(), 4), 4);
+  var rows = sheet.getRange(startRow, 1, count, cols).getDisplayValues();
+  return rows.reverse().map(function (row) {
     return {
       date: cpText_(row[0]),
       type: cpText_(row[1]),
@@ -540,9 +558,16 @@ function cpTabStatus_() {
 /** @return {Object} */
 function cpFolderInfo_() {
   var id = cpFolderId_();
+  var cacheKey = 'GB_FOLDER_INFO_' + id;
+  try {
+    var cached = CacheService.getScriptCache().get(cacheKey);
+    if (cached) return JSON.parse(cached);
+  } catch (_) {}
   try {
     var folder = DriveApp.getFolderById(id);
-    return { id: id, name: folder.getName(), url: folder.getUrl() };
+    var info = { id: id, name: folder.getName(), url: folder.getUrl() };
+    try { CacheService.getScriptCache().put(cacheKey, JSON.stringify(info), 600); } catch (_) {}
+    return info;
   } catch (e) {
     return { id: id, name: '(no encontrada)', url: '' };
   }
@@ -641,9 +666,11 @@ function cpSaveImages_(rows) {
   var current = {};
   clean.forEach(function (row) { current[row[0]] = true; });
 
+  var allUsage = null;
   Object.keys(previous).forEach(function (ref) {
     if (current[ref]) return;
-    var usage = cpImagesUsage_()[ref];
+    if (!allUsage) allUsage = cpImagesUsage_();
+    var usage = allUsage[ref];
     if (usage && usage.length) {
       warnings.push('«' + ref + '» se quitó pero todavía se usa en ' + usage.join(', ') + '.');
     }
@@ -1126,15 +1153,24 @@ function cpSpreadsheet_() {
 }
 
 /**
- * Filas de datos (sin encabezado) como texto.
+ * Filas de datos (sin encabezado) como texto (memorizadas durante la ejecución actual).
  * @param {string} name
  * @return {Array<Array<string>>}
  */
 function cpRows_(name) {
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_) {
+    if (!GB_REQ_CACHE_.cpRows) GB_REQ_CACHE_.cpRows = {};
+    if (GB_REQ_CACHE_.cpRows[name]) return GB_REQ_CACHE_.cpRows[name];
+  }
   var sheet = cpSpreadsheet_().getSheetByName(name);
-  if (!sheet || sheet.getLastRow() < 2) return [];
+  if (!sheet || sheet.getLastRow() < 2) {
+    if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_) GB_REQ_CACHE_.cpRows[name] = [];
+    return [];
+  }
   var columns = Math.max(sheet.getLastColumn(), 1);
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, columns).getDisplayValues();
+  var vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, columns).getDisplayValues();
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_) GB_REQ_CACHE_.cpRows[name] = vals;
+  return vals;
 }
 
 /**
@@ -1144,6 +1180,9 @@ function cpRows_(name) {
  * @param {Array<Array>} rows
  */
 function cpWriteTable_(name, headers, rows) {
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_ && GB_REQ_CACHE_.cpRows) {
+    delete GB_REQ_CACHE_.cpRows[name];
+  }
   var sheet = cpSpreadsheet_().getSheetByName(name);
   if (!sheet) {
     sheet = cpSpreadsheet_().insertSheet(name);

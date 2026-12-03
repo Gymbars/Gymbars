@@ -85,7 +85,7 @@
   // ===  Finanzas: ingresos, productos, ventas y gastos  =======
   // ============================================================
 
-  var GBF = { data: null, seq: 0, query: '', tipo: '', showInactive: false };
+  var GBF = { data: null, seq: 0, query: '', tipo: '', showInactive: false, at: 0, filterKey: '' };
 
   function gbShowFinances() {
     gbRefreshMessageBadge();
@@ -93,6 +93,12 @@
     var hasta = document.getElementById('gb-f-hasta');
     if (!hasta.value) hasta.value = gbToday();
     if (!desde.value) desde.value = gbToday().slice(0, 8) + '01';
+    var f = gbFinanceFilters_();
+    var fKey = f.periodo + '|' + f.desde + '|' + f.hasta;
+    if (GBF.data && GBF.filterKey === fKey && gbViewGet('finances', 30000)) {
+      gbRenderFinances();
+      return;
+    }
     gbLoadFinances();
   }
 
@@ -108,10 +114,15 @@
     var seq = ++GBF.seq;
     var skel = document.getElementById('gb-f-skeleton');
     if (!silent && !GBF.data) skel.innerHTML = gbSkeleton(6);
-    gbCall('finances.overview', [gbFinanceFilters_()], function (r) {
+    var filters = gbFinanceFilters_();
+    var fKey = filters.periodo + '|' + filters.desde + '|' + filters.hasta;
+    gbCall('finances.overview', [filters], function (r) {
       if (seq !== GBF.seq) return;
       skel.innerHTML = '';
       GBF.data = r;
+      GBF.at = Date.now();
+      GBF.filterKey = fKey;
+      gbViewSet('finances', true);
       (r.movimientos || []).forEach(function (m) {
         m._h = gbNorm([m.id, m.concepto, m.detalle, m.fecha].join(' '));
       });
