@@ -384,7 +384,9 @@ function gbConfig_() {
   try {
     gbList_('config').forEach(function (row) {
       var k = String(row.Clave).trim();
-      if (k) config[k] = String(row.Valor == null ? '' : row.Valor).trim();
+      if (!k) return;
+      // Sheets convierte '2026-12-03' en fecha: String(Date) no se puede volver a leer.
+      config[k] = row.Valor instanceof Date ? gbFmtDate_(row.Valor) : String(row.Valor == null ? '' : row.Valor).trim();
     });
   } catch (_) { /* sin pestaña todavía: valores por defecto */ }
   cache.put('GB_CONFIG', JSON.stringify(config), 60);
