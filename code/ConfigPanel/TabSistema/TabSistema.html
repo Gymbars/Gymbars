@@ -117,6 +117,9 @@
           : '<span class="cp-badge is-error">Falta</span>') +
       '</div>';
     }).join('');
+    gbListTools(container, { id: 'sys-tabs', rows: container.children, search: 'Buscar pestaña', cols: [
+      gbCol(tabs, 'Nombre', function (t) { return t.name; }), gbCol(tabs, 'Filas', function (t) { return t.exists ? t.rows : ''; }),
+      gbCol(tabs, 'Estado', function (t) { return t.exists ? 'Disponible' : 'Falta'; }, { filter: true })] });
   }
 
   function cpRenderSystemLog(rows) {
@@ -141,6 +144,7 @@
         }).join('') +
       '</tbody>' +
     '</table>';
+    gbTableTools(container.querySelector('table'), 'sys-log', { search: 'Buscar evento o detalle', filters: [1, 2] });
   }
 
   // ==================== Acciones ====================

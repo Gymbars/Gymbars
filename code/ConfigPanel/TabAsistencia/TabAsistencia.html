@@ -121,6 +121,10 @@
           '<div>' + (warn ? '<span class="cp-gb-chip ' + (a.estado === 'gracia' ? 'is-warn' : 'is-bad') + '">' + cpEsc(GB_ESTADO_AL_MOMENTO[a.estado] || a.estado) + '</span>' : '') + '</div>' +
         '</button>';
       }).join('') + '</div>';
+      gbListTools(list, { id: 'asistencia', rows: list.firstChild.children, cols: [
+        gbCol(r.items, 'Hora', function (a) { return a.hora; }), gbCol(r.items, 'Nombre', function (a) { return a.nombre || a.memberId; }),
+        gbCol(r.items, 'Registro', function (a) { return a.origen === 'QR' ? 'QR' : 'A mano'; }, { filter: true }),
+        gbCol(r.items, 'Pago', function (a) { return GB_ESTADO_AL_MOMENTO[a.estado] || a.estado; }, { filter: true })] });
     }, { fail: function (msg) { if (!silent) cpToast(msg, 'error'); } });
   }
 
@@ -198,6 +202,10 @@
         '</div>' +
       '</div>';
     }).join('') + '</div>';
+    gbListTools(box, { id: 'visitantes', rows: box.firstChild.children, cols: [
+      gbCol(v.items, 'Hora', function (x) { return x.hora; }), gbCol(v.items, 'Nombre', function (x) { return x.nombre; }),
+      gbCol(v.items, 'Tipo', function (x) { return gbIsAlreadyMember_(x.nombre, x.telefono) ? 'Ya es miembro' : 'Visitante'; }, { filter: true })
+    ].concat(gbIsAdmin() ? [gbCol(v.items, 'Monto', function (x) { return x.monto; })] : []) });
   }
 
   function gbVisitorSearch(text) {

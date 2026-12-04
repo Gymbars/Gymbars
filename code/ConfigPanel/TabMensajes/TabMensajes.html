@@ -20,6 +20,14 @@
     <option value="WhatsApp">WhatsApp</option>
     <option value="Email">Correo</option>
   </select>
+  <select id="gb-ms-orden" class="cp-gb-select" data-no-dirty aria-label="Ordenar">
+    <option value="">Orden original</option>
+    <option value="fecha_d">Más recientes</option>
+    <option value="fecha">Más antiguos</option>
+    <option value="nombre">Nombre A–Z</option>
+    <option value="nombre_d">Nombre Z–A</option>
+    <option value="tipo">Tipo</option>
+  </select>
   <span class="cp-spacer"></span>
   <button type="button" class="cp-btn" id="gb-ms-refresh">Actualizar</button>
   <button type="button" class="cp-btn" id="gb-ms-templates" data-role="admin">Plantillas</button>
@@ -64,7 +72,11 @@
     var estado = document.getElementById('gb-ms-estado').value;
     var q = GBMS.query.trim();
     var c = GBMS.counts;
-    var items = gbFilterMessages_(GBMS.items, q);
+    var items = gbSortItems(gbFilterMessages_(GBMS.items, q), {
+      fecha: [function (m) { return m.creadoEn; }, 1], fecha_d: [function (m) { return m.creadoEn; }, -1],
+      nombre: [function (m) { return m.nombre || m.memberId; }, 1], nombre_d: [function (m) { return m.nombre || m.memberId; }, -1],
+      tipo: [function (m) { return GB_TIPOS[m.tipo] || m.tipo; }, 1]
+    }, document.getElementById('gb-ms-orden').value);
 
     document.getElementById('gb-ms-summary').innerHTML =
       (q ? '<span><b>' + items.length + '</b> ' + (items.length === 1 ? 'resultado' : 'resultados') + '</span>' : '') +
@@ -137,6 +149,7 @@
   ['gb-ms-estado', 'gb-ms-tipo', 'gb-ms-canal'].forEach(function (id) {
     document.getElementById(id).addEventListener('change', gbLoadMessages);
   });
+  document.getElementById('gb-ms-orden').addEventListener('change', gbRenderMessages);
   document.getElementById('gb-ms-refresh').addEventListener('click', gbLoadMessages);
   document.getElementById('gb-ms-templates').addEventListener('click', function () { gbTemplatesEditor(); });
 

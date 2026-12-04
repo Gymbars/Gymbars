@@ -142,6 +142,182 @@
     };
   }
 
+  // ---------- Ordenar y filtrar (tablas y listas) ----------
+
+  GB.tools = {};      // lo elegido en cada lista, para conservarlo cuando se vuelve a pintar
+
+  /** Valor comparable: número, fecha (ms) o texto sin tildes; null si está vacío. */
+  function gbSortKey(value) {
+    if (typeof value === 'number') return isNaN(value) ? null : value;
+    var s = String(value == null ? '' : value).trim();
+    if (!s || s === '—') return null;
+    var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) return new Date(+m[3], m[2] - 1, +m[1], +m[4] || 0, +m[5] || 0, +m[6] || 0).getTime();
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) return new Date(+m[1], m[2] - 1, +m[3], +m[4] || 0, +m[5] || 0, +m[6] || 0).getTime();
+    var plain = s.replace(/^(-?)Q\s*/, '$1');
+    return /^-?\d+(\.\d+)?$/.test(plain) ? Number(plain) : gbNorm(s);
+  }
+
+  /** Los vacíos siempre quedan al final. dir: 1 ascendente, -1 descendente. */
+  function gbCompare(a, b, dir) {
+    var x = gbSortKey(a), y = gbSortKey(b);
+    if (x === null || y === null) return x === y ? 0 : (x === null ? 1 : -1);
+    if (typeof x !== typeof y) return (typeof x === 'number' ? -1 : 1) * dir;
+    return (typeof x === 'number' ? x - y : x.localeCompare(y, 'es', { numeric: true })) * dir;
+  }
+
+  /** Copia ordenada de items. sorts = { clave: [valor(item), dirección] }. */
+  function gbSortItems(items, sorts, key) {
+    var s = sorts[key];
+    if (!s) return items;
+    return items.map(function (item, i) { return [item, i]; })
+      .sort(function (a, b) { return gbCompare(s[0](a[0]), s[0](b[0]), s[1]) || a[1] - b[1]; })
+      .map(function (pair) { return pair[0]; });
+  }
+
+  /**
+   * Barra de buscar, ordenar y filtrar sobre filas ya pintadas dentro de host.
+   * opts: { id, rows: [elementos], search: texto de ayuda, before: elemento, heads: [th],
+   *         cols: [{ label, value(fila, i), sort, filter }] } (value recibe el elemento y su posición).
+   */
+  function gbListTools(host, opts) {
+    var rows = Array.prototype.slice.call(opts.rows || []);
+    if (rows.length < 2) return;
+    var st = GB.tools[opts.id] || (GB.tools[opts.id] = { q: '', col: -1, dir: 1, filters: {} });
+    var parent = rows[0].parentNode;
+    var data = rows.map(function (row, i) { return opts.cols.map(function (c) { return c.value(row, i); }); });
+    var hay = rows.map(function (row) { return gbNorm(Array.prototype.map.call(row.children, function (c) { return c.textContent; }).join(' ')); });
+    var bar = document.createElement('div');
+    bar.className = 'cp-toolbar cp-gb-tools';
+    var selects = [];
+
+    if (opts.search) {
+      var input = document.createElement('input');
+      input.type = 'search';
+      input.className = 'cp-gb-tools-search';
+      input.placeholder = opts.search;
+      input.setAttribute('aria-label', opts.search);
+      input.setAttribute('data-no-dirty', '');
+      input.autocomplete = 'off';
+      input.value = st.q;
+      input.addEventListener('input', function () { st.q = input.value; apply(); });
+      bar.appendChild(input);
+    }
+    function addSelect(label, html, value, onChange) {
+      var sel = document.createElement('select');
+      sel.className = 'cp-gb-select';
+      sel.setAttribute('data-no-dirty', '');
+      sel.setAttribute('aria-label', label);
+      sel.innerHTML = html;
+      sel.value = value;
+      sel.addEventListener('change', function () { onChange(sel.value); apply(); });
+      bar.appendChild(sel);
+      return sel;
+    }
+    opts.cols.forEach(function (c, i) {
+      if (!c.filter) return;
+      var seen = {};
+      data.forEach(function (d) { var v = String(d[i] == null ? '' : d[i]).trim(); if (v) seen[v] = 1; });
+      var list = Object.keys(seen).sort(function (a, b) { return gbCompare(a, b, 1); });
+      if (st.filters[i] && list.indexOf(st.filters[i]) === -1) st.filters[i] = '';
+      if (list.length < 2 && !st.filters[i]) return;
+      selects.push(addSelect('Filtrar por ' + c.label, '<option value="">' + cpEsc(c.label) + ': todos</option>' + list.map(function (v) {
+        return '<option value="' + cpEsc(v) + '">' + cpEsc(v) + '</option>';
+      }).join(''), st.filters[i] || '', function (v) { st.filters[i] = v; }));
+    });
+    var sortSel = addSelect('Ordenar', '<option value="">Orden original</option>' + opts.cols.map(function (c, i) {
+      return c.sort === false ? '' : '<option value="' + i + ':1">' + cpEsc(c.label) + ' ↑</option><option value="' + i + ':-1">' + cpEsc(c.label) + ' ↓</option>';
+    }).join(''), '', function (v) {
+      var p = v.split(':');
+      st.col = v ? Number(p[0]) : -1;
+      st.dir = v ? Number(p[1]) : 1;
+    });
+    var clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'cp-btn cp-btn--ghost cp-btn--small';
+    clear.textContent = 'Limpiar';
+    clear.addEventListener('click', function () {
+      st.q = ''; st.col = -1; st.dir = 1; st.filters = {};
+      if (opts.search) input.value = '';
+      selects.forEach(function (s) { s.value = ''; });
+      apply();
+    });
+    bar.appendChild(clear);
+
+    (opts.heads || []).forEach(function (th, i) {
+      if (!opts.cols[i] || opts.cols[i].sort === false) return;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cp-gb-th';
+      btn.textContent = opts.cols[i].label;
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (st.col !== i) { st.col = i; st.dir = 1; }
+        else if (st.dir === 1) st.dir = -1;
+        else { st.col = -1; st.dir = 1; }
+        apply();
+      });
+      th.textContent = '';
+      th.appendChild(btn);
+    });
+
+    var none = document.createElement('p');
+    none.className = 'cp-hint cp-gb-tools-none';
+    none.textContent = 'Nada coincide con esa búsqueda o esos filtros.';
+    var anchor = opts.before || host.firstChild;
+    anchor.parentNode.insertBefore(bar, anchor);
+    anchor.parentNode.insertBefore(none, anchor);
+
+    function apply() {
+      var words = gbNorm(st.q).split(/\s+/).filter(Boolean);
+      var order = rows.map(function (_, i) { return i; });
+      if (st.col >= 0) order.sort(function (a, b) { return gbCompare(data[a][st.col], data[b][st.col], st.dir) || a - b; });
+      var shown = 0;
+      order.forEach(function (i) {
+        var ok = words.every(function (w) { return hay[i].indexOf(w) !== -1; }) && opts.cols.every(function (c, k) {
+          return !c.filter || !st.filters[k] || String(data[i][k]).trim() === st.filters[k];
+        });
+        rows[i].style.display = ok ? '' : 'none';
+        parent.appendChild(rows[i]);
+        if (ok) shown++;
+      });
+      none.style.display = shown ? 'none' : '';
+      sortSel.value = st.col < 0 ? '' : st.col + ':' + st.dir;
+      clear.hidden = !(st.q || st.col >= 0 || Object.keys(st.filters).some(function (k) { return st.filters[k]; }));
+      (opts.heads || []).forEach(function (th, i) {
+        if (opts.cols[i] && opts.cols[i].sort !== false) th.setAttribute('aria-sort', st.col !== i ? 'none' : (st.dir === 1 ? 'ascending' : 'descending'));
+      });
+    }
+    apply();
+  }
+
+  /** Lo mismo para una <table>: lee encabezados y celdas. filters = columnas que se pueden filtrar. */
+  function gbTableTools(table, id, opts) {
+    if (!table) return;
+    opts = opts || {};
+    var heads = Array.prototype.slice.call(table.querySelectorAll('th'));
+    var rows = Array.prototype.filter.call(table.querySelectorAll('tr'), function (tr) { return tr.querySelector('td'); });
+    gbListTools(null, {
+      id: id, rows: rows, heads: heads, search: opts.search || 'Buscar en la tabla', before: opts.before || table,
+      cols: heads.map(function (th, i) {
+        return {
+          label: th.textContent.trim(), sort: th.textContent.trim() ? undefined : false, filter: (opts.filters || []).indexOf(i) !== -1,
+          value: function (row) {
+            var cell = row.children[i];
+            return cell ? (cell.querySelector('.cp-gb-chip') || cell).textContent.trim() : '';
+          }
+        };
+      })
+    });
+  }
+
+  /** Columna para gbListTools a partir de los datos con los que se pintaron las filas. */
+  function gbCol(items, label, get, opts) {
+    opts = opts || {};
+    return { label: label, sort: opts.sort, filter: opts.filter, value: function (_, i) { return get(items[i]); } };
+  }
+
   // ---------- Formato ----------
 
   function gbMoney(value) {
