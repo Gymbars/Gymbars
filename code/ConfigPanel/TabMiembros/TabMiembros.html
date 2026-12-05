@@ -622,13 +622,21 @@
 
   // ---------- Formulario: evaluación ----------
 
+  /** Meta legible de un ejercicio: «60 segundos», «20 repeticiones». */
+  function gbExerciseGoal(c) {
+    var units = { seg: ['segundo', 'segundos'], rep: ['repetición', 'repeticiones'] };
+    var u = units[String(c.unidad).toLowerCase()];
+    var n = Number(c.meta);
+    return c.meta + ' ' + (u ? u[n === 1 ? 0 : 1] : c.unidad);
+  }
+
   function gbEvalForm(m) {
     gbLoadCatalog(function (catalog) {
       var body = '<div class="cp-gb-form" style="margin-bottom:6px">' + gbField({ name: 'fecha', label: 'Fecha', type: 'date', value: gbToday(), wide: true }) + '</div>' +
         [0, 1, 2, 3].map(function (level) {
           return '<div class="cp-gb-level"><h4>Nivel ' + level + '</h4><div class="cp-gb-form">' +
             catalog.filter(function (c) { return c.nivel === level; }).map(function (c) {
-              return gbField({ name: c.codigo, label: c.nombre, attrs: 'inputmode="numeric" placeholder="meta ' + c.meta + ' ' + c.unidad + '" autocomplete="off"' });
+              return gbField({ name: c.codigo, label: c.nombre + ' (' + gbExerciseGoal(c) + ')', attrs: 'inputmode="numeric" autocomplete="off"' });
             }).join('') + '</div></div>';
         }).join('') + '<p class="cp-hint" style="margin-top:12px">Llena solo los ejercicios que hizo. Resultado en repeticiones o segundos, según la meta indicada.</p>';
 
