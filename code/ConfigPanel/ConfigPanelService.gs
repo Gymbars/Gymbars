@@ -135,6 +135,8 @@ function cpCompleteGoogleAuth_(payload, signature, nonce) {
   function fail(message) {
     if (nonce && /^[A-Za-z0-9-]{16,80}$/.test(nonce)) {
       try {
+        var prev = cache.get('CP_GOOGLE_AUTH_RESULT_' + nonce);
+        if (prev && JSON.parse(prev).success) return { ok: false, success: false, error: message };
         cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce,
           JSON.stringify({ success: false, error: message, ts: Date.now() }), 300);
       } catch (_) {}
@@ -161,8 +163,13 @@ function cpCompleteGoogleAuth_(payload, signature, nonce) {
     if (!expiry || Date.now() > expiry) return fail('La verificación expiró, intenta de nuevo');
 
     var usedKey = 'CP_GOOGLE_AUTH_USED_' + nonce;
-    if (cache.get(usedKey)) return fail('Esta verificación ya fue utilizada');
-    cache.put(usedKey, '1', 600);
+    // Phones can open this link twice (the tab reloads, or the store and the
+    // "Continuar" button both open it). The signature already proved it is the
+    // same sign-in, so repeat the first outcome instead of reporting an error.
+    var used = cache.get(usedKey);
+    if (used === 'ok') return { ok: true, success: true };
+    if (used) return { ok: false, success: false, error: 'No se pudo iniciar sesión. Vuelve a intentarlo.' };
+    cache.put(usedKey, 'started', 600);
 
     gbPurgeSessions_();
     var token = Utilities.getUuid();
@@ -176,6 +183,7 @@ function cpCompleteGoogleAuth_(payload, signature, nonce) {
     cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce, JSON.stringify({
       success: true, token: token, email: email, ts: Date.now()
     }), 300);
+    cache.put(usedKey, 'ok', 600);
 
     return { ok: true, success: true };
   } catch (err) {
