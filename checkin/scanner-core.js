@@ -5,6 +5,8 @@
  *   - parseQr:          valida el contenido del QR (enlace del carnet o "GB1:" + 24 hex)
  *   - describeResult:   convierte la respuesta del servidor en lo que se muestra en pantalla
  *   - createDeduper:    evita enviar el mismo QR varias veces seguidas
+ *   - scanGeometry:     qué parte del video se analiza (el cuadro guía) y cómo dibujar sobre la pantalla
+ *   - toScreen:         pasa las esquinas del QR detectado a coordenadas de pantalla
  *   - createClient:     habla con el Web App de Apps Script (emparejar y escanear)
  */
 (function (root, factory) {
@@ -59,6 +61,38 @@
       default:
         return { tone: 'bad', title: 'No se pudo registrar', detail: res.error || 'Intenta de nuevo.' };
     }
+  }
+
+  /**
+   * Geometría del visor. El video se muestra con object-fit: cover y el cuadro guía va centrado, así que solo se
+   * analiza un cuadrado del centro del video (el cuadro guía con un margen): menos píxeles y el QR se ve más grande.
+   * @param {{videoW:number, videoH:number, viewW:number, viewH:number, boxPx:number, margin?:number, maxSide?:number, mirror?:boolean}} o
+   * @return {{sx:number, sy:number, side:number, out:number, scale:number, offX:number, offY:number, viewW:number, viewH:number, mirror:boolean}|null}
+   *   sx, sy, side: el recorte en píxeles del video; out: tamaño del lienzo donde se analiza.
+   */
+  function scanGeometry(o) {
+    if (!o || !(o.videoW > 0) || !(o.videoH > 0) || !(o.viewW > 0) || !(o.viewH > 0)) return null;
+    var margin = o.margin === undefined ? 1.35 : o.margin;
+    var maxSide = o.maxSide || 400;
+    var scale = Math.max(o.viewW / o.videoW, o.viewH / o.videoH);   // píxeles de pantalla por píxel de video
+    var wanted = o.boxPx > 0 ? Math.round(o.boxPx * margin / scale) : Infinity;
+    var side = Math.max(1, Math.min(o.videoW, o.videoH, wanted));
+    return {
+      sx: Math.round((o.videoW - side) / 2), sy: Math.round((o.videoH - side) / 2), side: side,
+      out: Math.min(side, maxSide), scale: scale,
+      offX: (o.viewW - o.videoW * scale) / 2, offY: (o.viewH - o.videoH * scale) / 2,
+      viewW: o.viewW, viewH: o.viewH, mirror: !!o.mirror
+    };
+  }
+
+  /** Pasa puntos del lienzo analizado (0..out) a la pantalla, teniendo en cuenta el recorte y el espejo. */
+  function toScreen(geo, points) {
+    var k = geo.side / geo.out;
+    return (points || []).map(function (p) {
+      var x = geo.offX + (geo.sx + p.x * k) * geo.scale;
+      var y = geo.offY + (geo.sy + p.y * k) * geo.scale;
+      return { x: geo.mirror ? geo.viewW - x : x, y: y };
+    });
   }
 
   /** Ignora el mismo código si se vuelve a ver antes de `windowMs` milisegundos. */
@@ -143,5 +177,8 @@
     };
   }
 
-  return { parseQr: parseQr, describeResult: describeResult, createDeduper: createDeduper, createClient: createClient, STORAGE_KEY: STORAGE_KEY };
+  return {
+    parseQr: parseQr, describeResult: describeResult, createDeduper: createDeduper, createClient: createClient,
+    scanGeometry: scanGeometry, toScreen: toScreen, STORAGE_KEY: STORAGE_KEY
+  };
 });
