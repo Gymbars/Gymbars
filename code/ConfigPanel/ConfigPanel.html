@@ -3,12 +3,15 @@
 
 <head>
   <base target="_top">
+  <?!= i18nBoot_('admin') ?>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://lh3.googleusercontent.com">
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet"></noscript>
   <?!= include('ConfigPanel/ConfigPanelStyles') ?>
 </head>
 
@@ -132,6 +135,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>
           <span>Redes</span><i class="cp-dot" aria-hidden="true"></i>
         </button>
+        <button type="button" class="cp-nav-item" data-tab="idiomas" data-role="admin">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h10M8 3v2M11 5c0 4-3 8-7 10M5 9c1 3 4 5 7 6M13 21l4-10 4 10M14.5 17h5"/></svg>
+          <span>Idiomas</span><i class="cp-dot" aria-hidden="true"></i>
+        </button>
         <button type="button" class="cp-nav-item" data-tab="sistema" data-role="admin">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Sistema</span><i class="cp-dot" aria-hidden="true"></i>
@@ -160,6 +167,7 @@
           <p id="cp-subtitle">Textos, contacto y colores.</p>
         </div>
         <div class="cp-actions">
+          <span data-lang-switch hidden></span>
           <span class="cp-user-badge" id="cp-user-badge" style="display:none;">
             <i class="fa-brands fa-google"></i>
             <span id="cp-user-email"></span>
@@ -216,6 +224,9 @@
         <section class="cp-pane" id="pane-redes">
           <?!= include('ConfigPanel/TabRedes/TabRedes') ?>
         </section>
+        <section class="cp-pane" id="pane-idiomas">
+          <?!= include('I18n/I18nAdmin') ?>
+        </section>
         <section class="cp-pane" id="pane-sistema">
           <?!= include('ConfigPanel/TabSistema/TabSistema') ?>
         </section>
@@ -257,7 +268,17 @@
       picker: null
     };
 
+    /** Lo usa I18n/I18nAdmin. */
+    function i18nCall(action, args, ok, fail) {
+      cpRun(action, args, { busy: action !== 'adminI18nGet', ok: ok, fail: fail });
+    }
+
     var CP_TABS = {
+      idiomas: {
+        title: 'Idiomas',
+        subtitle: 'Idiomas del sitio, del panel y de los mensajes, y sus textos.',
+        save: '', onShow: 'ixLoad', role: 'admin'
+      },
       progreso: {
         title: 'Progreso',
         subtitle: 'A quién atender hoy, quién va ganando en asistencia y retos, y cómo está la cartera de miembros.',
@@ -375,21 +396,65 @@
     
     function cpRemoveToken() {
       try { localStorage.removeItem('gymbarsAdminToken'); } catch (_) {}
+      cpSessionClear();
+    }
+
+    /** Caché segura en sessionStorage (ligada a la sesión actual y borrada al cerrar sesión). */
+    var CP_SESS_PREFIX = 'gb_adm_v2:';
+
+    function cpSessionSalt_() {
+      var t = cpGetToken();
+      return t ? t.slice(-8) : 'sheet';
+    }
+
+    function cpSessionGet(key, maxAgeMs) {
+      try {
+        var raw = sessionStorage.getItem(CP_SESS_PREFIX + cpSessionSalt_() + ':' + key);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed.at !== 'number') return null;
+        if (maxAgeMs && (Date.now() - parsed.at) > maxAgeMs) return null;
+        return parsed;
+      } catch (_) { return null; }
+    }
+
+    function cpSessionSet(key, data) {
+      try {
+        sessionStorage.setItem(CP_SESS_PREFIX + cpSessionSalt_() + ':' + key, JSON.stringify({ at: Date.now(), data: data }));
+      } catch (_) {}
+    }
+
+    function cpSessionDel(key) {
+      try { sessionStorage.removeItem(CP_SESS_PREFIX + cpSessionSalt_() + ':' + key); } catch (_) {}
+    }
+
+    function cpSessionClear() {
+      try {
+        var keys = [];
+        for (var i = 0; i < sessionStorage.length; i++) {
+          var k = sessionStorage.key(i);
+          if (k && k.indexOf(CP_SESS_PREFIX) === 0) keys.push(k);
+        }
+        keys.forEach(function (k) { sessionStorage.removeItem(k); });
+      } catch (_) {}
     }
 
     function cpInitWebAuth() {
       cpShowGateView('checking');
       var chkMsg = document.getElementById('cp-gate-checking-msg');
-      if (chkMsg) chkMsg.textContent = 'Validando permisos en la hoja de cálculo de Google Sheets...';
+      if (chkMsg) chkMsg.textContent = 'Validando permisos y cargando panel…';
       var token = cpGetToken();
 
       google.script.run
         .withSuccessHandler(function (res) {
           if (res && res.authorized) {
+            CP.pendingBoot = res.boot || null;
             cpOnAccessGranted(res.email, res.role, res.entorno);
           } else if (res && res.unauthorized) {
+            cpSessionClear();
             cpShowGateUnauthorized(res.email, res.error);
           } else {
+            cpSessionClear();
             cpShowGateView('login');
           }
         })
@@ -397,10 +462,12 @@
           cpShowGateView('login');
           cpSetGateError((err && err.message) ? err.message : 'Error al verificar acceso.');
         })
-        .cpVerifyAdminAccess(token);
+        .cpVerifyAdminAccess(token, { bootTab: CP_START_TAB });
     }
 
     function cpOnAccessGranted(email, role, entorno) {
+      var boot = CP.pendingBoot || null;
+      CP.pendingBoot = null;
       CP.role = role || 'Admin';
       var banner = document.getElementById('cp-env-banner');
       if (banner) banner.hidden = entorno !== 'staging';
@@ -422,9 +489,28 @@
       if (!CP_TABS[start] || (CP_TABS[start].role === 'admin' && CP.role !== 'Admin')) start = 'progreso';
       CP_START_TAB = start;
 
-      // Los datos del sitio web solo los lee (y los necesita) un Admin.
-      if (CP.role === 'Admin') cpLoadData();
-      else cpSwitchTab(start, true);
+      // Precarga desde la respuesta de arranque (1 sola llamada RPC en vez de 2–3).
+      if (boot) {
+        if (boot.pendingCounts && typeof gbUpdateMessageBadge === 'function') {
+          gbUpdateMessageBadge(boot.pendingCounts.Pendiente || 0);
+          if (typeof gbViewSet === 'function') gbViewSet('badge', boot.pendingCounts.Pendiente || 0);
+        }
+        if (boot.siteData && CP.role === 'Admin') {
+          CP.siteLoaded = true;
+          cpApplyData(boot.siteData);
+        } else if (boot.data && typeof gbPrimeBootTab === 'function') {
+          gbPrimeBootTab(boot.tab || start, boot.data);
+        }
+      }
+
+      // Carga diferida: si entramos a una pestaña del sitio web sin boot.siteData, pedir cpGetData.
+      if (CP.role === 'Admin' && CP_SITE_TABS[start] && !CP.siteLoaded) {
+        cpLoadData(start);
+      } else {
+        cpSetBooting(true);
+        cpSwitchTab(start, true);
+        if (CPL.pending === 0) cpSetBooting(false);
+      }
     }
 
     /**
@@ -487,7 +573,7 @@
 
     function cpDoGoogleLogin() {
       if (!CP_GOOGLE_AUTH_URL) {
-        alert('El inicio de sesión con Google no está configurado en el servidor.');
+        cpSetGateError('El inicio de sesión con Google no está configurado en el servidor.');
         return;
       }
 
@@ -510,7 +596,7 @@
       } catch (e) { popup = null; }
 
       if (!popup) {
-        alert('Por favor permite las ventanas emergentes en tu navegador para continuar con Google.');
+        cpSetGateError('Por favor permite las ventanas emergentes en tu navegador para continuar con Google.');
         return;
       }
 
@@ -543,6 +629,7 @@
               google.script.run
                 .withSuccessHandler(function (authRes) {
                   if (authRes && authRes.authorized) {
+                    CP.pendingBoot = authRes.boot || null;
                     cpOnAccessGranted(authRes.email, authRes.role, authRes.entorno);
                   } else if (authRes && authRes.unauthorized) {
                     cpShowGateUnauthorized(authRes.email, authRes.error);
@@ -555,7 +642,7 @@
                   cpShowGateView('login');
                   cpSetGateError((err && err.message) ? err.message : 'Error al verificar acceso.');
                 })
-                .cpVerifyAdminAccess(res.token);
+                .cpVerifyAdminAccess(res.token, { bootTab: CP_START_TAB });
             } else {
               cpShowGateView('login');
               cpSetGateError((res && res.error) || 'No se pudo iniciar sesión con Google.');
@@ -577,22 +664,33 @@
       window.location.reload();
     }
 
-    function cpLoadData() {
+    var CP_SITE_TABS = {
+      sitio: 1, imagenes: 1, carrusel: 1, caracteristicas: 1,
+      programas: 1, horario: 1, redes: 1, sistema: 1
+    };
+
+    function cpLoadData(targetTab) {
+      if (CP.siteLoading) return;
+      CP.siteLoading = true;
+      var dest = targetTab || CP_START_TAB || 'sitio';
       cpSetBooting(true);
       cpBusy(true);
       google.script.run
         .withSuccessHandler(function (data) {
+          CP.siteLoading = false;
+          CP.siteLoaded = true;
           cpBusy(false);
           try {
             cpApplyData(data);
             cpSetBooting(false);
-            cpSwitchTab(CP_START_TAB || 'sitio', true);
+            cpSwitchTab(dest, true);
           } catch (err) {
             cpSetBooting(false);
             cpFatal(err);
           }
         })
         .withFailureHandler(function (err) {
+          CP.siteLoading = false;
           cpBusy(false);
           cpSetBooting(false);
           if (cpHandleAuthError(err && err.message)) return;
@@ -749,11 +847,13 @@
       if (CP_TABS[tab].role === 'admin' && CP.role !== 'Admin') return;
       if (!force && tab !== CP.tab && CP.dirty[CP.tab]) {
         var current = CP_TABS[CP.tab].title;
-        if (!window.confirm('Tienes cambios sin guardar en «' + current + '». ¿Salir de todos modos?')) {
-          return;
-        }
-        CP.dirty[CP.tab] = false;
-        cpRefreshDirtyUi();
+        gbAsk('Tienes cambios sin guardar en «' + current + '». ¿Salir de todos modos?', 'Salir sin guardar').then(function (yes) {
+          if (!yes) return;
+          CP.dirty[CP.tab] = false;
+          cpRefreshDirtyUi();
+          cpSwitchTab(tab);
+        });
+        return;
       }
 
       CP.tab = tab;
@@ -772,6 +872,12 @@
 
       document.getElementById('cp-body').scrollTop = 0;
       cpRefreshDirtyUi();
+
+      // Las pestañas del sitio web cargan cpGetData bajo demanda la primera vez que se abren.
+      if (CP_SITE_TABS[tab] && !CP.siteLoaded) {
+        cpLoadData(tab);
+        return;
+      }
 
       // Las pestañas de gestión cargan sus datos al abrirse (no todo de golpe).
       if (config.onShow && typeof window[config.onShow] === 'function') window[config.onShow]();
@@ -933,23 +1039,21 @@
      * @param {Array} args
      */
     function cpSaveAndReload(fn, args) {
-      cpRun(fn, args, {
+      cpRun('panel.exec', [fn, args || [], 'cpGetData', []], {
         busy: 'Guardando…',
-        ok: function (result) {
-          cpRun('cpGetData', [], {
-            busy: false,
-            ok: function (data) {
-              var scroll = document.getElementById('cp-body').scrollTop;
-              cpApplyData(data);
-              cpSwitchTab(CP.tab, true);
-              document.getElementById('cp-body').scrollTop = scroll;
-              cpToast((result && result.message) || 'Cambios guardados.', result && result.warning ? 'warn' : 'ok');
-            },
-            fail: function (message) {
-              cpClearDirty(CP.tab);
-              cpToast('Se guardó, pero no se pudo recargar: ' + message, 'warn');
-            }
-          });
+        ok: function (pack) {
+          var result = pack && pack.result;
+          var data = pack && pack.refreshed;
+          if (data) {
+            var scroll = document.getElementById('cp-body').scrollTop;
+            CP.siteLoaded = true;
+            cpApplyData(data);
+            cpSwitchTab(CP.tab, true);
+            document.getElementById('cp-body').scrollTop = scroll;
+          } else {
+            cpClearDirty(CP.tab);
+          }
+          cpToast((result && result.message) || 'Cambios guardados.', result && result.warning ? 'warn' : 'ok');
         }
       });
     }
@@ -1029,6 +1133,7 @@
         var bar = document.getElementById('cp-progress');
         if (bar) bar.classList.remove('is-on');
         Array.prototype.forEach.call(document.querySelectorAll('.cp-save-btn'), function (b) { b.disabled = false; });
+        if (CP.booting && !CP.siteLoading) cpSetBooting(false);
       }
     }
 
@@ -1302,7 +1407,10 @@
       return cpPrepareUpload(file).then(function (payload) {
         return new Promise(function (resolve, reject) {
           google.script.run
-            .withSuccessHandler(resolve)
+            .withSuccessHandler(function (res) {
+              if (typeof cpInvalidatePickerCache === 'function') cpInvalidatePickerCache();
+              resolve(res);
+            })
             .withFailureHandler(function (err) {
               if (cpHandleAuthError(err && err.message)) return;
               reject(new Error(err && err.message ? err.message : 'No se pudo subir la imagen.'));

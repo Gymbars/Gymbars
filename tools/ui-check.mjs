@@ -559,6 +559,8 @@ try {
     log('Tablet emparejado');
     await t.shot(join(OUT, '41-escaner-inicio.png'));
 
+    // La prueba sustituye jsQR más abajo: se desactiva el lector nativo (BarcodeDetector) para que se use jsQR.
+    await t.evaluate('window.BarcodeDetector = undefined; true');
     await t.click('#start-btn');
     await t.waitFor('document.getElementById("scan").hidden === false');
     await t.waitFor('document.getElementById("video").videoWidth > 0');

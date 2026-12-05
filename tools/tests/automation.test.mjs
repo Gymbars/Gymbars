@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { loadGas, memSheet } from './gas-sandbox.mjs';
 
-const FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'Measurements.gs',
+const FILES = ['I18n/I18nService.gs', 'I18n/I18nGym.gs', 'Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'Measurements.gs',
   'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs', 'Progress.gs', 'Rankings.gs', 'Finances.gs', 'DemoData.gs', 'Migration.gs', 'Modules.gs'];
 const ADMIN = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const COACH = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -1063,4 +1063,140 @@ test('finanzas y productos: agua Q3 / 2xQ5, snacks Q10 y Q15, stock opcional, ga
   assert.equal(ov.gastos.monto, 20);
   assert.equal(ov.neto, 156);
   assert.equal(ov.hoy.neto, 156);
+});
+
+test('rendimiento: settings.overview, config.setMany, countsOnly y caché por ejecución', () => {
+  const h = env();
+  const m1 = h.addMember({ Nombres: 'Uno', Apellidos: 'Test', DPI: '1111111111111', Telefono: '55551111' });
+  const m2 = h.addMember({ Nombres: 'Dos', Apellidos: 'Test', DPI: '2222222222222', Telefono: '55552222' });
+  h.admin('payments.register', { memberId: m1.MemberID, monto: 150, fecha: ymd(today()) });
+
+  // settings.overview reúne estado, tablets y configuración en una sola llamada
+  const ov = h.plain(h.admin('settings.overview'));
+  assert.equal(ov.ok, true);
+  assert.equal(ov.status.ok, true);
+  assert.equal(ov.status.pendientes, 1);
+  assert.equal(Array.isArray(ov.devices.items), true);
+  assert.equal(ov.config.valores.dias_gracia, '3');
+
+  // config.setMany guarda múltiples claves de una vez y reporta errores individuales
+  const saved = h.plain(h.admin('config.setMany', { dias_gracia: '7', precio_visita: '15', hora_diaria: '99' }));
+  assert.equal(saved.ok, false);
+  assert.equal(saved.guardados, 2);
+  assert.ok(saved.errors.hora_diaria);
+  const cfg = h.plain(h.admin('config.get'));
+  assert.equal(cfg.valores.dias_gracia, '7');
+  assert.equal(cfg.valores.precio_visita, '15');
+
+  // messages.list con countsOnly devuelve conteos sin leer la pestaña Miembros
+  const counts = h.plain(h.admin('messages.list', { estado: 'Pendiente', countsOnly: true }));
+  assert.equal(counts.counts.Pendiente, 1);
+  assert.deepEqual(counts.items, []);
+
+  // members.bulkStatus usa actualización en lote (gbBatchUpdateField_)
+  const bulk = h.plain(h.admin('members.bulkStatus', [m1.MemberID, m2.MemberID], 'Inactivo'));
+  assert.equal(bulk.cambiados, 2);
+  const search = h.plain(h.admin('members.search', '', { estado: 'Inactivo' }));
+  assert.equal(search.total, 2);
+});
+
+test('opciones por lote: mensajes, productos y movimientos cambian solo lo seleccionado', () => {
+  const h = env();
+  const m = h.addMember({ Correo: 'a@b.co' });
+  ['2026-11-05', '2026-10-05'].forEach(f => h.ctx.gbQueueMessage_({ type: 'boleta', memberId: m.MemberID, paymentId: h.addPayment(m.MemberID, f).PagoID }));
+  const all = () => h.plain(h.ctx.gbList_('messages'));
+  const ids = canal => all().filter(x => x.Canal === canal).map(x => x.MensajeID);
+  const estado = id => all().find(x => x.MensajeID === id).Estado;
+  const wa = ids('WhatsApp'), mail = ids('Email');
+
+  // «Enviado» nunca marca un correo, y lo no seleccionado queda igual
+  assert.equal(h.plain(h.coach('messages.bulkStatus', [wa[0], mail[0]], 'Enviado')).cambiados, 1);
+  assert.equal(estado(wa[0]), 'Enviado');
+  assert.equal(estado(mail[0]), 'Pendiente');
+  assert.equal(estado(wa[1]), 'Pendiente');
+  assert.equal(all().find(x => x.MensajeID === wa[0]).EnviadoPor, 'coach@gym.test');
+  // Un mensaje ya enviado no se descarta
+  assert.equal(h.plain(h.admin('messages.bulkStatus', [wa[0], wa[1]], 'Descartado')).cambiados, 1);
+  assert.equal(estado(wa[0]), 'Enviado');
+  assert.throws(() => h.admin('messages.bulkStatus', [wa[0]], 'Pendiente'), /no válido/);
+
+  const items = () => h.plain(h.coach('products.list')).items;
+  const [a, b, c] = items().map(p => p.productoId);
+  assert.equal(h.plain(h.coach('products.bulkStatus', [a, b], false)).cambiados, 2);
+  assert.equal(items().find(p => p.productoId === a).activo, false);
+  assert.equal(items().find(p => p.productoId === c).activo, true);
+
+  const p = h.plain(h.coach('products.save', { nombre: 'Barra', precio: 12, stock: 2 })).producto;
+  const sale = h.plain(h.coach('sales.register', { productoId: p.productoId, cantidad: 2 })).venta.ventaId;
+  const r = h.plain(h.coach('finances.bulkRemove', [{ tipo: 'venta', id: sale }, { tipo: 'mensualidad', id: 'x' }, { tipo: 'gasto', id: 'no' }]));
+  assert.deepEqual([r.cambiados, r.omitidos], [1, 2]);
+  assert.equal(items().find(x => x.productoId === p.productoId).stock, 2, 'el stock vuelve');
+  assert.throws(() => h.coach('members.bulkStatus', [m.MemberID], 'Inactivo'));
+});
+
+test('ninguna página usa confirm(), alert() ni prompt(): Google los bloquea en páginas incrustadas', async () => {
+  const fs = await import('node:fs');
+  const dir = new URL('../../code/', import.meta.url);
+  fs.readdirSync(dir, { recursive: true }).map(String).filter(f => f.endsWith('.html')).forEach(f => {
+    const src = fs.readFileSync(new URL(f, dir), 'utf8');
+    assert.ok(src.trim().length > 100, f + ' está vacío');
+    assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /(?<![\w.$])(?:window\.)?(?:confirm|alert|prompt)\(/, f);
+  });
+});
+
+test('fase 2 rendimiento: arranque en 1 RPC, panel.exec con roles, caché versionada y Sheets batchGet', () => {
+  const h = env();
+  const m = h.addMember({ Nombres: 'Ana', Apellidos: 'Vega' });
+
+  // 1. cpVerifyAdminAccess con bootTab devuelve los datos iniciales en la misma llamada
+  const boot = h.plain(h.ctx.cpVerifyAdminAccess(ADMIN, { bootTab: 'progreso' }));
+  assert.equal(boot.authorized, true);
+  assert.equal(boot.boot.tab, 'progreso');
+  assert.equal(boot.boot.data.miembros.activos, 1);
+
+  // Sin sesión válida nunca entrega boot
+  const denied = h.plain(h.ctx.cpVerifyAdminAccess('', { bootTab: 'progreso' }));
+  assert.equal(denied.authorized, false);
+  assert.equal(denied.boot, undefined);
+
+  // 2. panel.exec ejecuta mutación + refresco en 1 llamada y respeta roles
+  const execRes = h.plain(h.admin('panel.exec', 'members.setStatus', [m.MemberID, 'Inactivo'], 'members.get', [m.MemberID]));
+  assert.equal(execRes.result.ok, true);
+  assert.equal(execRes.refreshed.member.estado, 'Inactivo');
+
+  // Coach no puede ejecutar acciones solo Admin dentro de panel.exec ni recursión
+  assert.throws(() => h.coach('panel.exec', 'cpBackup', [], '', []), /PERM:/);
+  assert.throws(() => h.admin('panel.exec', 'panel.exec', [], '', []), /no disponible/);
+
+  // 3. La caché versionada se invalida automáticamente al escribir
+  const p1 = h.plain(h.admin('progress.overview'));
+  assert.equal(p1.miembros.inactivos, 1);
+  h.admin('members.setStatus', m.MemberID, 'Activo');
+  const p2 = h.plain(h.admin('progress.overview'));
+  assert.equal(p2.miembros.activos, 1);
+
+  // 4. gbPrefetchTables_ usa Sheets.Spreadsheets.Values.batchGet cuando está disponible
+  let batchCalls = 0;
+  const origSs = h.ctx.ss_;
+  h.ctx.ss_ = () => Object.assign(origSs(), { getId: () => 'TEST_SS_ID' });
+  h.ctx.Sheets = {
+    Spreadsheets: {
+      Values: {
+        batchGet: (_id, opts) => {
+          batchCalls++;
+          return {
+            valueRanges: opts.ranges.map(r => {
+              const name = r.replace(/^'|'$/g, '').replace(/''/g, "'");
+              const sh = h.sheets[name];
+              return { values: sh ? sh.data : [] };
+            })
+          };
+        }
+      }
+    }
+  };
+  h.ctx.gbBumpDataVersion_();
+  const withBatch = h.plain(h.admin('members.search', '', {}));
+  assert.equal(withBatch.total, 1);
+  assert.equal(batchCalls, 1, 'members.search leyó todas sus pestañas en 1 sola llamada batchGet');
 });

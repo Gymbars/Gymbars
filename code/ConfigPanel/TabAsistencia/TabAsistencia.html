@@ -81,9 +81,49 @@
     }, { fail: function (msg) { cache.waiting = null; cpToast(msg, 'error'); } });
   }
 
+  function gbApplyAttendance_(r) {
+    if (!r) return;
+    gbViewSet('attendance', r);
+    var list = document.getElementById('gb-a-list');
+    list.setAttribute('data-loaded', '1');
+    var v = r.visitantes || { items: [], total: 0, monto: null };
+    document.getElementById('gb-a-stats').innerHTML =
+      '<div class="cp-gb-stat is-ok"><b>' + r.personas + '</b><span>Miembros hoy</span></div>' +
+      '<div class="cp-gb-stat"><b>' + r.total + '</b><span>Visitas de miembros</span></div>' +
+      '<div class="cp-gb-stat"><b>' + v.total + '</b><span>Visitantes por día</span></div>' +
+      (v.monto != null ? '<div class="cp-gb-stat"><b>' + gbMoney(v.monto) + '</b><span>Cobrado a visitantes hoy</span></div>' : '');
+    document.getElementById('gb-a-title').textContent = 'Miembros hoy · ' + gbDate(r.fecha);
+    gbRenderVisitors(v, r.precioVisita);
+
+    if (!r.items.length) {
+      list.innerHTML = '<div class="cp-empty"><strong>Todavía no hay visitas hoy</strong><p>Aparecerán aquí cuando escaneen su QR en el tablet.</p></div>';
+      return;
+    }
+    list.innerHTML = '<div class="cp-gb-list">' + r.items.map(function (a) {
+      var warn = a.estado === 'vencido' || a.estado === 'sin_pagos' || a.estado === 'gracia';
+      return '<button type="button" class="cp-gb-row" style="grid-template-columns:70px minmax(0,2fr) auto auto" data-open="' + cpEsc(a.memberId) + '" data-name="' + cpEsc(a.nombre || '') + '">' +
+        '<div class="cp-gb-name" style="font-variant-numeric:tabular-nums">' + cpEsc(a.hora) + '</div>' +
+        '<div><div class="cp-gb-name">' + cpEsc(a.nombre || a.memberId) + '</div><div class="cp-gb-sub">' + cpEsc(a.memberId) + '</div></div>' +
+        '<div><span class="cp-gb-chip ' + (a.origen === 'QR' ? 'is-info' : '') + '">' + (a.origen === 'QR' ? 'QR' : 'A mano') + '</span></div>' +
+        '<div>' + (warn ? '<span class="cp-gb-chip ' + (a.estado === 'gracia' ? 'is-warn' : 'is-bad') + '">' + cpEsc(GB_ESTADO_AL_MOMENTO[a.estado] || a.estado) + '</span>' : '') + '</div>' +
+      '</button>';
+    }).join('') + '</div>';
+    gbListTools(list, { id: 'asistencia', rows: list.firstChild.children, cols: [
+      gbCol(r.items, 'Hora', function (a) { return a.hora; }), gbCol(r.items, 'Nombre', function (a) { return a.nombre || a.memberId; }),
+      gbCol(r.items, 'Registro', function (a) { return a.origen === 'QR' ? 'QR' : 'A mano'; }, { filter: true }),
+      gbCol(r.items, 'Pago', function (a) { return GB_ESTADO_AL_MOMENTO[a.estado] || a.estado; }, { filter: true })] });
+  }
+
   function gbShowAttendance() {
     gbRefreshMessageBadge();
-    gbLoadAttendance();
+    var fresh = gbViewGet('attendance', 45000);
+    if (fresh) {
+      gbApplyAttendance_(fresh);
+    } else {
+      var stale = typeof gbViewStale === 'function' ? gbViewStale('attendance', 300000) : null;
+      if (stale) gbApplyAttendance_(stale);
+      gbLoadAttendance(!!stale);
+    }
     // Se actualiza sola cada 30 s mientras esta pestaña esté abierta (el tablet registra visitas todo el día).
     if (GBA.timer) clearInterval(GBA.timer);
     GBA.timer = setInterval(function () {
@@ -98,33 +138,7 @@
     var list = document.getElementById('gb-a-list');
     if (!silent && !list.getAttribute('data-loaded')) list.innerHTML = gbSkeleton(5);
     gbCall('attendance.today', [], function (r) {
-      list.setAttribute('data-loaded', '1');
-      var v = r.visitantes || { items: [], total: 0, monto: null };
-      document.getElementById('gb-a-stats').innerHTML =
-        '<div class="cp-gb-stat is-ok"><b>' + r.personas + '</b><span>Miembros hoy</span></div>' +
-        '<div class="cp-gb-stat"><b>' + r.total + '</b><span>Visitas de miembros</span></div>' +
-        '<div class="cp-gb-stat"><b>' + v.total + '</b><span>Visitantes por día</span></div>' +
-        (v.monto != null ? '<div class="cp-gb-stat"><b>' + gbMoney(v.monto) + '</b><span>Cobrado a visitantes hoy</span></div>' : '');
-      document.getElementById('gb-a-title').textContent = 'Miembros hoy · ' + gbDate(r.fecha);
-      gbRenderVisitors(v, r.precioVisita);
-
-      if (!r.items.length) {
-        list.innerHTML = '<div class="cp-empty"><strong>Todavía no hay visitas hoy</strong><p>Aparecerán aquí cuando escaneen su QR en el tablet.</p></div>';
-        return;
-      }
-      list.innerHTML = '<div class="cp-gb-list">' + r.items.map(function (a) {
-        var warn = a.estado === 'vencido' || a.estado === 'sin_pagos' || a.estado === 'gracia';
-        return '<button type="button" class="cp-gb-row" style="grid-template-columns:70px minmax(0,2fr) auto auto" data-open="' + cpEsc(a.memberId) + '" data-name="' + cpEsc(a.nombre || '') + '">' +
-          '<div class="cp-gb-name" style="font-variant-numeric:tabular-nums">' + cpEsc(a.hora) + '</div>' +
-          '<div><div class="cp-gb-name">' + cpEsc(a.nombre || a.memberId) + '</div><div class="cp-gb-sub">' + cpEsc(a.memberId) + '</div></div>' +
-          '<div><span class="cp-gb-chip ' + (a.origen === 'QR' ? 'is-info' : '') + '">' + (a.origen === 'QR' ? 'QR' : 'A mano') + '</span></div>' +
-          '<div>' + (warn ? '<span class="cp-gb-chip ' + (a.estado === 'gracia' ? 'is-warn' : 'is-bad') + '">' + cpEsc(GB_ESTADO_AL_MOMENTO[a.estado] || a.estado) + '</span>' : '') + '</div>' +
-        '</button>';
-      }).join('') + '</div>';
-      gbListTools(list, { id: 'asistencia', rows: list.firstChild.children, cols: [
-        gbCol(r.items, 'Hora', function (a) { return a.hora; }), gbCol(r.items, 'Nombre', function (a) { return a.nombre || a.memberId; }),
-        gbCol(r.items, 'Registro', function (a) { return a.origen === 'QR' ? 'QR' : 'A mano'; }, { filter: true }),
-        gbCol(r.items, 'Pago', function (a) { return GB_ESTADO_AL_MOMENTO[a.estado] || a.estado; }, { filter: true })] });
+      gbApplyAttendance_(r);
     }, { fail: function (msg) { if (!silent) cpToast(msg, 'error'); } });
   }
 
@@ -239,14 +253,16 @@
     if (btn) btn.focus();
   }, gbVisitorSearch);
 
-  function gbAfterDropinRegistered_(r) {
+  function gbAfterDropinRegistered_(r, refreshed) {
     gbInvalidateVisitors();
+    gbInvalidateViews(['progress', 'finances']);
     cpToast('Visita de ' + r.visita.nombre + ' registrada' + (r.visitasMes > 1 ? ' (' + r.visitasMes + ' visitas este mes)' : '') + '.', 'ok');
     if (r.visitasMes >= 4) {
       gbConfirm(r.visita.nombre + ' ya vino ' + r.visitasMes + ' veces este mes. Ofrécele la mensualidad: probablemente le sale más barata.',
         { title: 'Visitante frecuente', okLabel: 'Entendido', hideCancel: true }, function () {});
     }
-    gbLoadAttendance(true);
+    if (refreshed) gbApplyAttendance_(refreshed);
+    else gbLoadAttendance(true);
   }
 
   function gbRegisterVisitorAgain(name, tel, force) {
@@ -260,12 +276,12 @@
       return;
     }
     var amount = document.getElementById('gb-a-v-monto').value;
-    gbCall('dropins.register', [{ nombre: name, telefono: tel, monto: amount }], function (r) {
+    gbExec('dropins.register', [{ nombre: name, telefono: tel, monto: amount }], 'attendance.today', [], function (r, refreshed) {
       if (!r.ok) { cpToast(r.message || 'No se pudo registrar la visita.', 'warn'); return; }
       var vq = document.getElementById('gb-a-vq'); vq.value = '';
       document.getElementById('gb-a-vq-clear').hidden = true;
       document.getElementById('gb-a-v-results').innerHTML = '';
-      gbAfterDropinRegistered_(r);
+      gbAfterDropinRegistered_(r, refreshed);
     });
   }
 
@@ -282,10 +298,11 @@
       title: 'Inscribir visitante como miembro',
       onSaved: function () {
         gbInvalidateVisitors();
+        gbInvalidateViews(['attendance', 'progress']);
         var vq = document.getElementById('gb-a-vq');
         if (vq) { vq.value = ''; document.getElementById('gb-a-vq-clear').hidden = true; }
         document.getElementById('gb-a-v-results').innerHTML = '';
-        gbGetMembers(function () { gbLoadAttendance(true); }, { force: true });
+        gbLoadAttendance(true);
       }
     });
   }
@@ -300,12 +317,12 @@
   document.getElementById('gb-a-v-save').addEventListener('click', function () {
     var form = document.getElementById('gb-a-v-form');
     var data = gbFormData(form);
-    gbCall('dropins.register', [data], function (r) {
+    gbExec('dropins.register', [data], 'attendance.today', [], function (r, refreshed) {
       if (!r.ok) { gbSetErrors(form, r.errors); cpToast(r.message, 'warn'); return; }
       gbSetErrors(form, {});
       document.getElementById('gb-a-v-nombre').value = '';
       document.getElementById('gb-a-v-tel').value = '';
-      gbAfterDropinRegistered_(r);
+      gbAfterDropinRegistered_(r, refreshed);
     });
   });
   document.getElementById('gb-a-v-form').addEventListener('submit', function (e) { e.preventDefault(); document.getElementById('gb-a-v-save').click(); });
@@ -315,26 +332,30 @@
     var btn = e.target.closest('[data-rm-visitor]');
     if (!btn) return;
     gbConfirm('¿Quitar esta visita? Úsalo solo si se registró por error.', { title: 'Quitar visita', okLabel: 'Quitar', danger: true }, function () {
-      gbCall('dropins.remove', [btn.getAttribute('data-rm-visitor')], function () {
+      gbExec('dropins.remove', [btn.getAttribute('data-rm-visitor')], 'attendance.today', [], function (_, refreshed) {
         gbInvalidateVisitors();
+        gbInvalidateViews(['progress', 'finances']);
         cpToast('Visita quitada.', 'ok');
-        gbLoadAttendance(true);
+        if (refreshed) gbApplyAttendance_(refreshed);
+        else gbLoadAttendance(true);
       });
     });
   });
 
   function gbRegisterVisitFor(memberId, name, force) {
-    gbCall('attendance.manual', [memberId, !!force], function (r) {
+    gbExec('attendance.manual', [memberId, !!force], 'attendance.today', [], function (r, refreshed) {
       if (r.status === 'duplicado') {
         gbConfirm(name + ' ya tiene una visita hoy a las ' + r.hora + '. ¿Registrar otra?', { title: 'Visita repetida', okLabel: 'Registrar otra' },
           function () { gbRegisterVisitFor(memberId, name, true); });
         return;
       }
       cpToast('Visita de ' + name + ' registrada.', 'ok');
+      gbInvalidateViews(['progress']);
       var q = document.getElementById('gb-a-q'); q.value = '';
       document.getElementById('gb-a-q-clear').hidden = true;
       document.getElementById('gb-a-results').innerHTML = '';
-      gbLoadAttendance(true);
+      if (refreshed) gbApplyAttendance_(refreshed);
+      else gbLoadAttendance(true);
     });
   }
 </script>

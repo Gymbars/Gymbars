@@ -6,7 +6,8 @@ Es una carpeta aparte porque **la cámara no funciona dentro de páginas de Apps
 ## Cómo publicarla (GitHub Pages, gratis)
 
 1. Crea un repositorio **público** nuevo (por ejemplo `gymbars-checkin`) y copia ahí el contenido de esta
-   carpeta: `index.html`, `scanner-core.js`, `config.js`. No tiene secretos: sin un tablet emparejado nadie
+   carpeta completa: `index.html`, `scanner-core.js`, `jsQR.js`, `i18n-boot.js`, `i18n.js`, `link-core.js`,
+   `v/index.html` y `config.js`. No tiene secretos: sin un tablet emparejado nadie
    puede registrar nada. (GitHub Pages gratis requiere repositorio público.)
 2. Edita `config.js` y pon en `apiUrl` la dirección del Web App de Apps Script (termina en `/exec`).
 3. En el repositorio: **Settings → Pages → Deploy from a branch → main / (root)**. La dirección queda como
@@ -41,11 +42,22 @@ Otras opciones de alojamiento gratuito: Netlify Drop, Firebase Hosting.
 
 ## Qué muestra
 
+* Al ver un QR: contorno verde sobre el código, el cuadro se cierra en verde, un clic corto y «Registrando…»
+  mientras responde el sistema (así nadie mueve el carnet pensando que no se leyó).
 * Verde: «¡Bienvenido, Ana!» (con aviso en ámbar si su mensualidad está vencida; nunca se le niega la entrada).
 * Azul: ya registró hoy (un segundo QR dentro de la ventana no duplica la visita).
 * Rojo: código desconocido, membresía inactiva (consultar en recepción) o tablet no autorizado.
 
+Una barra al pie del resultado indica cuánto falta para volver a escanear.
+
 La pantalla solo muestra el **nombre de pila** y el estado. No muestra apellidos, teléfono ni DPI.
+
+## Rendimiento de la cámara
+
+* Usa el lector nativo del navegador (`BarcodeDetector`, Chrome en Android) cuando existe; si no, `jsQR.js`.
+* Solo analiza el cuadro guía (con margen), reducido a ≤400 px, y prueba colores invertidos 1 de cada 4 veces.
+* Ajusta solo cuántas lecturas hace por segundo según la velocidad del tablet (≈3 a 11).
+* `scanGeometry` y `toScreen` (en `scanner-core.js`) tienen pruebas en `tools/tests/scanner.test.mjs`.
 
 ## Probar sin tablet
 

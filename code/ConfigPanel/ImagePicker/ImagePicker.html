@@ -17,6 +17,9 @@
 
 <script>
   var CP_PICKER_DATA = null;
+  var CP_PICKER_CACHE = {};
+
+  function cpInvalidatePickerCache() { CP_PICKER_CACHE = {}; }
 
   /**
    * Abre el selector de imágenes de Drive.
@@ -52,9 +55,16 @@
    * @param {string} path
    */
   function cpLoadPicker(path) {
-    cpRun('cpListImages', [path || ''], {
+    var key = path || '';
+    var cached = CP_PICKER_CACHE[key];
+    if (cached && (Date.now() - cached.at) < 120000) {
+      cpRenderPicker(cached.data);
+      return;
+    }
+    cpRun('cpListImages', [key], {
       busy: false,
       ok: function (data) {
+        CP_PICKER_CACHE[key] = { data: data, at: Date.now() };
         // Si el usuario cerró el selector mientras cargaba, no pintamos nada.
         var modal = document.getElementById('cp-picker');
         if (!modal.classList.contains('is-open')) return;

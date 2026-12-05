@@ -218,7 +218,7 @@
     if (existing.getAttribute('src') !== url) existing.src = url;
   }
 
-  function cpRemoveImageRow(card) {
+  async function cpRemoveImageRow(card) {
     var ref = card.querySelector('[data-img="ref"]').value.trim();
     var oldRef = card.getAttribute('data-old-ref') || ref;
     var usage = cpImageUsage(oldRef);
@@ -228,7 +228,7 @@
         '\n\nSi la quitas, esos lugares mostrarán el placeholder de la marca. ¿Quitarla de todos modos?'
       : '¿Quitar la imagen «' + (oldRef || 'sin nombre') + '» de la lista?';
 
-    if (!window.confirm(message)) return;
+    if (!await gbAsk(message)) return;
 
     cpCollectImagesIntoModel();
     CP.model.images.splice(Number(card.getAttribute('data-index')), 1);

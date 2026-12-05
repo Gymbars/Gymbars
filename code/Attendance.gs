@@ -128,6 +128,18 @@ function gbAttendanceManual_(memberId, force) {
 
 /** Asistencia de hoy (más reciente primero). */
 function gbAttendanceToday_() {
+  var compute = function () {
+    if (typeof gbPrefetchTables_ === 'function') {
+      gbPrefetchTables_(['members', 'attendance', 'dropins', 'config']);
+    }
+    return gbAttendanceTodayCompute_();
+  };
+  return typeof gbCachedView_ === 'function'
+    ? gbCachedView_('att:' + gbToday_(), 90, compute)
+    : compute();
+}
+
+function gbAttendanceTodayCompute_() {
   var today = gbToday_();
   var names = {};
   gbList_('members').forEach(function (m) { names[m.MemberID] = gbFullName_(m); });
@@ -245,20 +257,23 @@ function gbAuthDevice_(token) {
  * Todo error se devuelve como JSON; nunca se lanza al cliente.
  */
 function gbScanApi_(p) {
-  try {
-    p = p || {};
-    var action = String(p.action || '');
-    if (action === 'pair') return gbPairDevice_(p);
-    if (action === 'scan') return gbScan_(p);
-    if (action === 'ping') {
-      var device = gbAuthDevice_(p.device);
-      return device ? { ok: true, nombre: String(device.Nombre) } : { ok: false, status: 'no_autorizado', error: 'Dispositivo no autorizado.' };
+  var runner = function () {
+    try {
+      p = p || {};
+      var action = String(p.action || '');
+      if (action === 'pair') return gbPairDevice_(p);
+      if (action === 'scan') return gbScan_(p);
+      if (action === 'ping') {
+        var device = gbAuthDevice_(p.device);
+        return device ? { ok: true, nombre: String(device.Nombre) } : { ok: false, status: 'no_autorizado', error: 'Dispositivo no autorizado.' };
+      }
+      return { ok: false, error: 'Acción no válida.' };
+    } catch (e) {
+      log_('asistencia', 'ERROR', String(e && e.message || e).substring(0, 200));
+      return { ok: false, status: 'error', error: 'No se pudo registrar. Intenta de nuevo.' };
     }
-    return { ok: false, error: 'Acción no válida.' };
-  } catch (e) {
-    log_('asistencia', 'ERROR', String(e && e.message || e).substring(0, 200));
-    return { ok: false, status: 'error', error: 'No se pudo registrar. Intenta de nuevo.' };
-  }
+  };
+  return typeof gbWithRequestCache_ === 'function' ? gbWithRequestCache_(runner) : runner();
 }
 
 function gbScan_(p) {

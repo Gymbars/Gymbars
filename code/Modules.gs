@@ -10,6 +10,13 @@
  */
 function gbModuleActions_(ADMIN, ANY) {
   return {
+    // --- Idiomas ---
+    adminI18nGet:            { roles: ADMIN, fn: adminI18nGet_ },
+    adminI18nSaveLanguage:   { roles: ADMIN, fn: adminI18nSaveLanguage_ },
+    adminI18nDeleteLanguage: { roles: ADMIN, fn: adminI18nDeleteLanguage_ },
+    adminI18nSaveText:       { roles: ADMIN, fn: adminI18nSaveText_ },
+    adminI18nAuto:           { roles: ADMIN, fn: adminI18nAuto_ },
+
     // --- Miembros ---
     'members.search':       { roles: ANY,   fn: gbMembersSearch_ },
     'members.get':          { roles: ANY,   fn: gbMemberGet_ },
@@ -34,6 +41,7 @@ function gbModuleActions_(ADMIN, ANY) {
     'messages.queue':        { roles: ANY,   fn: gbMessageQueueApi_ },
     'messages.markSent':     { roles: ANY,   fn: gbMessageMarkSent_ },
     'messages.discard':      { roles: ANY,   fn: gbMessageDiscard_ },
+    'messages.bulkStatus':   { roles: ANY,   fn: gbMessagesBulkStatus_ },
     'messages.retryEmail':   { roles: ANY,   fn: gbMessageRetryEmail_ },
     'templates.list':        { roles: ADMIN, fn: gbTemplatesList_ },
     'templates.save':        { roles: ADMIN, fn: gbTemplateSave_ },
@@ -78,9 +86,11 @@ function gbModuleActions_(ADMIN, ANY) {
 
     // --- Finanzas, productos, ventas y gastos ---
     'finances.overview':     { roles: ANY,   fn: gbFinancesOverview_ },
+    'finances.bulkRemove':   { roles: ANY,   fn: gbFinancesBulkRemove_ },
     'products.list':         { roles: ANY,   fn: gbProductsList_ },
     'products.save':         { roles: ANY,   fn: gbProductSave_ },
     'products.setStatus':    { roles: ANY,   fn: gbProductSetStatus_ },
+    'products.bulkStatus':   { roles: ANY,   fn: gbProductsBulkStatus_ },
     'products.delete':       { roles: ANY,   fn: gbProductDelete_ },
     'sales.register':        { roles: ANY,   fn: gbSaleRegister_ },
     'sales.remove':          { roles: ANY,   fn: gbSaleRemove_ },
@@ -89,6 +99,8 @@ function gbModuleActions_(ADMIN, ANY) {
 
     // --- Configuración ---
     'config.get':            { roles: ADMIN, fn: gbConfigGetApi_ },
-    'config.set':            { roles: ADMIN, fn: gbConfigSetApi_ }
+    'config.set':            { roles: ADMIN, fn: gbConfigSetApi_ },
+    'config.setMany':        { roles: ADMIN, fn: gbConfigSetManyApi_ },
+    'settings.overview':     { roles: ADMIN, fn: gbSettingsOverview_ }
   };
 }

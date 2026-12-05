@@ -114,7 +114,7 @@
 
   // ==================== Eventos ====================
 
-  document.getElementById('cp-feat-rows').addEventListener('click', function (event) {
+  document.getElementById('cp-feat-rows').addEventListener('click', async function (event) {
     var button = event.target.closest('[data-act]');
     if (!button) return;
     var row = button.closest('.cp-row');
@@ -132,7 +132,7 @@
     }
 
     if (action === 'delete') {
-      if (!window.confirm('¿Quitar este bloque de características?')) return;
+      if (!await gbAsk('¿Quitar este bloque de características?')) return;
       CP.model.features.splice(index, 1);
       cpRenderFeatures();
       cpMarkDirty();

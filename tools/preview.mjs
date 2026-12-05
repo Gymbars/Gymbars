@@ -47,6 +47,7 @@ const include = name => fs.readFileSync(path.join(root, name + '.html'), 'utf8')
 function render(data) {
   return include('Index')
     .replace(/<\?!= include\('([^']+)'\) \?>/g, (_, name) => include(name))
+    .replace("<?!= i18nBoot_('site') ?>", () => include('I18n/I18n'))
     .replace('<?!= siteDataJson ?>', () => JSON.stringify(data).replace(/</g, '\\u003c'))
     .replace("<?!= JSON.stringify(webAppUrl || '') ?>", '""')
     // Las imágenes de Drive (lh3) responden 429 si la petición trae Referer: localhost.

@@ -46,14 +46,15 @@ function gbPageCss_() {
 }
 
 /** Arma una página completa lista para devolver desde doGet. */
-function gbPage_(title, bodyHtml, extraHead) {
+/** @param {string} [lang] Idioma elegido para el miembro. */
+function gbPage_(title, bodyHtml, extraHead, lang) {
   var gym = gbConfigGet_('nombre_gym', 'Gymbars');
   var html = '<!DOCTYPE html><html lang="es"><head><base target="_blank"><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' + i18nBoot_('site', lang) +
     '<title>' + gbEsc_(title) + ' · ' + gbEsc_(gym) + '</title>' + gbPageCss_() + (extraHead || '') + '</head><body>' +
-    '<div class="wrap"><div class="brand">' + gbEsc_(gym) + '</div>' + bodyHtml + '</div></body></html>';
+    '<div class="wrap"><div style="display:flex;justify-content:space-between;align-items:center"><div class="brand">' + gbEsc_(gym) + '</div><span data-lang-switch hidden></span></div>' + bodyHtml + '</div></body></html>';
   return HtmlService.createHtmlOutput(html)
-    .setTitle(title + ' · ' + gym)
+    .setTitle(i18nText_(lang, title) + ' · ' + gym)
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -101,7 +102,7 @@ function gbVoucherPage_(token) {
       '<div class="row"><span>Boleta</span><b>' + gbEsc_(payment.PagoID) + '</b></div>' +
     '</div>' +
     '<p class="foot">Equipo ' + gbEsc_(gbConfigGet_('nombre_gym', 'Gymbars')) + '</p>';
-  return gbPage_('Boleta de pago', body);
+  return gbPage_('Boleta de pago', body, '', member.Idioma);
 }
 
 
@@ -171,7 +172,7 @@ function gbMeasurementsPage_(member, recordId) {
     '<div class="grid" style="margin-top:18px">' + cards + '</div>' +
     '<p class="foot">Medidas en centímetros y peso en libras. ' + history.length + ' registro(s) hasta esta fecha. ' +
     'Equipo ' + gbEsc_(gbConfigGet_('nombre_gym', 'Gymbars')) + '</p>';
-  return gbPage_('Reporte de medidas', body);
+  return gbPage_('Reporte de medidas', body, '', member.Idioma);
 }
 
 function gbEvaluationPage_(member, recordId) {
@@ -202,7 +203,7 @@ function gbEvaluationPage_(member, recordId) {
     '<div class="card">' + bars + '</div>' + tables +
     '<p class="foot">El puntaje de cada nivel suma el avance de cada ejercicio respecto a su meta y lo divide entre 7. ' +
     'Equipo ' + gbEsc_(gbConfigGet_('nombre_gym', 'Gymbars')) + '</p>';
-  return gbPage_('Evaluación física', body);
+  return gbPage_('Evaluación física', body, '', member.Idioma);
 }
 
 
@@ -274,7 +275,7 @@ function gbCarnetPage_(token) {
     '}catch(e){document.getElementById("qrimg").alt="No se pudo generar el código. Recarga la página."}' +
     'var ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);' +
     'if(ios)document.getElementById("apple-tip").hidden=false;})();</script>';
-  return gbPage_('Carnet', body);
+  return gbPage_('Carnet', body, '', member.Idioma);
 }
 
 
@@ -332,12 +333,15 @@ function gbHealth_() {
 function gbPublicRoute_(e) {
   var p = e && e.parameter;
   if (!p || !(p.comprobante || p.reporte || p.carnet)) return null;
-  try {
-    if (p.comprobante) return gbVoucherPage_(p.comprobante);
-    if (p.reporte) return gbReportPage_(p.reporte, p.m, p.r, p.s);
-    return gbCarnetPage_(p.carnet);
-  } catch (err) {
-    try { log_('paginas', 'ERROR', String(err && err.message || err).substring(0, 200)); } catch (_) {}
-    return gbInvalidLinkPage_();
-  }
+  var runner = function () {
+    try {
+      if (p.comprobante) return gbVoucherPage_(p.comprobante);
+      if (p.reporte) return gbReportPage_(p.reporte, p.m, p.r, p.s);
+      return gbCarnetPage_(p.carnet);
+    } catch (err) {
+      try { log_('paginas', 'ERROR', String(err && err.message || err).substring(0, 200)); } catch (_) {}
+      return gbInvalidLinkPage_();
+    }
+  };
+  return typeof gbWithRequestCache_ === 'function' ? gbWithRequestCache_(runner) : runner();
 }

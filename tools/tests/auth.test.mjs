@@ -21,7 +21,7 @@ const STUBS = `
 `;
 
 function load(opts = {}) {
-  return loadGas(['Auth.gs', 'Api.gs'], { owner: 'owner@gym.test', extra: STUBS, ...opts });
+  return loadGas(['I18n/I18nService.gs', 'Auth.gs', 'Api.gs'], { owner: 'owner@gym.test', extra: STUBS, ...opts });
 }
 
 const usuarios = rows => ({ Usuarios: fakeSheet([['Email', 'Rol', 'Activo'], ...rows]) });
@@ -159,6 +159,7 @@ test('superficie pública: solo estas funciones pueden llamarse desde el navegad
     'getWebsiteData', 'getWebsiteUrl',
     'gbApi', 'cpVerifyAdminAccess', 'cpGetGoogleAuthResult', 'cpLogoutAdmin',
     'showAdminPanel',
+    'getI18n', // solo textos de la interfaz
     'gbDailyJob' // punto de entrada del disparador: solo actúa si lo llama un disparador real
   ]);
   const found = [];
