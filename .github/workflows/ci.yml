@@ -41,6 +41,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: Versión de Chrome
+        run: which google-chrome && google-chrome --version
       - name: Recorrer el panel, el escáner y el móvil
         run: CHROME_PATH="$(which google-chrome)" node tools/ui-check.mjs ui-shots
       - name: Guardar capturas si falla
