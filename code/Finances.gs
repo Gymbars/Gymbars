@@ -382,6 +382,22 @@ function gbFinancePeriod_(filters) {
 }
 
 function gbFinancesOverview_(filters) {
+  var f = filters || {};
+  var compute = function () {
+    if (typeof gbPrefetchTables_ === 'function') {
+      gbPrefetchTables_(['members', 'payments', 'dropins', 'sales', 'expenses', 'products', 'config']);
+    }
+    return gbFinancesOverviewCompute_(f);
+  };
+  if (typeof gbCachedView_ === 'function') {
+    var roleKey = gbIsAdmin_() ? 'A' : 'C';
+    var fKey = [f.periodo || '', f.desde || '', f.hasta || ''].join('|');
+    return gbCachedView_('fin:' + gbToday_() + ':' + roleKey + ':' + fKey, 120, compute);
+  }
+  return compute();
+}
+
+function gbFinancesOverviewCompute_(filters) {
   var range = gbFinancePeriod_(filters);
   var todayStr = gbToday_();
   var t = gbParseDate_(todayStr);

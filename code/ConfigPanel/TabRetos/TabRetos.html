@@ -26,11 +26,23 @@
 
   var GBRT = { items: null, open: null, at: 0, dirty: false };
 
+  function gbApplyChallenges_(r) {
+    if (!r) return;
+    GBRT.items = r.items || [];
+    GBRT.at = Date.now();
+    GBRT.dirty = false;
+    gbViewSet('challenges', r);
+    gbRenderChallenges();
+  }
+
   function gbShowChallenges() {
-    if (GBRT.items && GBRT.at && (Date.now() - GBRT.at) < 30000) {
-      gbRenderChallenges();
+    var fresh = gbViewGet('challenges', 120000);
+    if (fresh) {
+      gbApplyChallenges_(fresh);
       return;
     }
+    var stale = typeof gbViewStale === 'function' ? gbViewStale('challenges', 600000) : null;
+    if (stale) gbApplyChallenges_(stale);
     gbLoadChallenges();
   }
 
@@ -38,10 +50,7 @@
     var list = document.getElementById('gb-rt-list');
     if (!GBRT.items) list.innerHTML = gbSkeleton(4);
     gbCall('challenges.list', [], function (r) {
-      GBRT.items = r.items;
-      GBRT.at = Date.now();
-      GBRT.dirty = false;
-      gbRenderChallenges();
+      gbApplyChallenges_(r);
     });
   }
 
@@ -107,11 +116,12 @@
         { label: editing ? 'Guardar' : 'Crear reto', kind: 'primary', onClick: function (h) {
           var data = gbFormData(h.body);
           if (editing) data.retoId = c.retoId;
-          gbCall('challenges.save', [data], function (r) {
+          gbExec('challenges.save', [data], 'challenges.list', [], function (r, listRes) {
             if (!r.ok) { gbSetErrors(h.body, r.errors); cpToast(r.message, 'warn'); return; }
             h.close();
             cpToast(editing ? 'Reto guardado.' : 'Reto creado. Ya puedes registrar puntajes.', 'ok');
-            gbLoadChallenges();
+            gbInvalidateViews(['progress']);
+            if (listRes) gbApplyChallenges_(listRes); else gbLoadChallenges();
             if (after) after(r.reto);
           });
         } }
@@ -143,7 +153,7 @@
         { label: 'Guardar puntaje', kind: 'primary', onClick: function (h) {
           if (!chosen) { gbSetErrors(h.body, { memberId: 'Elige al miembro.' }); return; }
           var data = gbFormData(h.body);
-          gbCall('challenges.addScore', [{ retoId: c.retoId, memberId: chosen.memberId, valor: data.valor, fecha: data.fecha, nota: data.nota }], function (r) {
+          gbExec('challenges.addScore', [{ retoId: c.retoId, memberId: chosen.memberId, valor: data.valor, fecha: data.fecha, nota: data.nota }], 'challenges.list', [], function (r, listRes) {
             if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
             cpToast(r.nombre + ': puesto #' + r.posicion + ' de ' + r.total + '.', 'ok');
             // Queda abierta para registrar al siguiente (en un reto suelen pasar varios seguidos).
@@ -155,7 +165,8 @@
             h.body.querySelector('[name="valor"]').value = '';
             h.body.querySelector('[name="nota"]').value = '';
             q.focus();
-            gbLoadChallenges();
+            gbInvalidateViews(['progress']);
+            if (listRes) gbApplyChallenges_(listRes); else gbLoadChallenges();
             if (after) after();
           });
         } }

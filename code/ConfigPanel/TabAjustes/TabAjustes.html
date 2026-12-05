@@ -19,7 +19,16 @@
   var GBS = { status: null, devices: null, config: null };
 
   function gbShowSettings(force) {
-    if (!force && GBS.status && GBS.devices && GBS.config && gbViewGet('settings', 30000)) {
+    if (!force && !GBS.status) {
+      var boot = gbViewGet('settings_boot', 120000);
+      if (boot && boot.status) {
+        GBS.status = boot.status;
+        GBS.devices = boot.devices;
+        GBS.config = boot.config;
+        gbViewSet('settings', true);
+      }
+    }
+    if (!force && GBS.status && GBS.devices && GBS.config && gbViewGet('settings', 120000)) {
       gbRenderAutomation();
       gbRenderDevices();
       gbRenderConfig();
@@ -31,6 +40,7 @@
       GBS.devices = r.devices;
       GBS.config = r.config;
       gbViewSet('settings', true);
+      gbViewSet('settings_boot', r);
       if (r.status && typeof r.status.pendientes === 'number') gbUpdateMessageBadge(r.status.pendientes);
       gbRenderAutomation();
       gbRenderDevices();

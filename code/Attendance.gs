@@ -128,6 +128,18 @@ function gbAttendanceManual_(memberId, force) {
 
 /** Asistencia de hoy (más reciente primero). */
 function gbAttendanceToday_() {
+  var compute = function () {
+    if (typeof gbPrefetchTables_ === 'function') {
+      gbPrefetchTables_(['members', 'attendance', 'dropins', 'config']);
+    }
+    return gbAttendanceTodayCompute_();
+  };
+  return typeof gbCachedView_ === 'function'
+    ? gbCachedView_('att:' + gbToday_(), 90, compute)
+    : compute();
+}
+
+function gbAttendanceTodayCompute_() {
   var today = gbToday_();
   var names = {};
   gbList_('members').forEach(function (m) { names[m.MemberID] = gbFullName_(m); });

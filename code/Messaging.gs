@@ -292,6 +292,20 @@ function gbMessageQueueApi_(req) {
  */
 function gbMessagesList_(filters) {
   filters = filters || {};
+  if (filters.countsOnly && typeof gbCachedView_ === 'function') {
+    var est = filters.estado === undefined ? 'Pendiente' : filters.estado;
+    return gbCachedView_('msgcnt:' + est, 90, function () {
+      return gbMessagesListCompute_(filters);
+    });
+  }
+  if (typeof gbPrefetchTables_ === 'function') {
+    gbPrefetchTables_(filters.countsOnly ? ['messages'] : ['messages', 'members']);
+  }
+  return gbMessagesListCompute_(filters);
+}
+
+function gbMessagesListCompute_(filters) {
+  filters = filters || {};
   var estado = filters.estado === undefined ? 'Pendiente' : filters.estado;
   var words = gbSearchText_(filters.query).split(/\s+/).filter(Boolean);
 

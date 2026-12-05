@@ -80,6 +80,22 @@ function gbMemberOrThrow_(memberId) {
  */
 function gbMembersSearch_(query, filters) {
   filters = filters || {};
+  var isFullUnfiltered = !String(query == null ? '' : query).trim() && !filters.estado && !filters.pago;
+  var compute = function () {
+    if (typeof gbPrefetchTables_ === 'function') {
+      gbPrefetchTables_(['members', 'payments', 'config']);
+    }
+    return gbMembersSearchCompute_(query, filters);
+  };
+  if (isFullUnfiltered && typeof gbCachedView_ === 'function') {
+    var roleKey = gbIsAdmin_() ? 'A' : 'C';
+    return gbCachedView_('msearch:' + gbToday_() + ':' + roleKey, 120, compute);
+  }
+  return compute();
+}
+
+function gbMembersSearchCompute_(query, filters) {
+  filters = filters || {};
   var options = gbPaymentOptions_();
   var today = gbToday_();
   var members = gbList_('members');
@@ -128,6 +144,9 @@ function gbSortDesc_(rows, field) {
  * con puntaje, asistencia reciente y estado de pago.
  */
 function gbMemberGet_(memberId) {
+  if (typeof gbPrefetchTables_ === 'function') {
+    gbPrefetchTables_(['members', 'payments', 'attendance', 'measurements', 'evaluations', 'exercises', 'challenges', 'scores', 'config']);
+  }
   var m = gbMemberOrThrow_(memberId);
   var options = gbPaymentOptions_();
   var payments = gbList_('payments', function (p) { return p.MemberID === m.MemberID; });

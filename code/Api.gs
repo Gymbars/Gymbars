@@ -34,7 +34,8 @@ function gbActions_() {
     cpCheckImages:   { roles: ADMIN, fn: cpCheckImages_ },
     cpRefreshCache:  { roles: ADMIN, fn: cpRefreshCache_ },
     cpSetupSheets:   { roles: ADMIN, fn: cpSetupSheets_ },
-    cpBackup:        { roles: ADMIN, fn: cpBackup_ }
+    cpBackup:        { roles: ADMIN, fn: cpBackup_ },
+    'panel.exec':    { roles: ANY,   fn: gbPanelExec_ }
   };
 
   // Los módulos nuevos (miembros, pagos, asistencia, mensajes…) agregan aquí
@@ -87,4 +88,38 @@ function gbApi(token, action, args) {
     }
   };
   return typeof gbWithRequestCache_ === 'function' ? gbWithRequestCache_(runner) : runner();
+}
+
+/**
+ * Ejecuta una mutación y, si tuvo éxito, una acción de refresco en UNA sola llamada RPC
+ * (compartiendo autenticación y caché de petición). Valida roles para ambas acciones.
+ *
+ * @param {string} action Acción principal.
+ * @param {Array} [args] Argumentos de la acción principal.
+ * @param {string} [refreshAction] Acción de lectura para devolver estado fresco.
+ * @param {Array} [refreshArgs] Argumentos de la acción de lectura.
+ * @return {{result: *, refreshed: *}}
+ */
+function gbPanelExec_(action, args, refreshAction, refreshArgs) {
+  var ctx = gbCtx_();
+  var registry = gbActions_();
+  var runOne = function (name, fnArgs) {
+    var clean = String(name == null ? '' : name);
+    if (!clean || clean === 'panel.exec' || !Object.prototype.hasOwnProperty.call(registry, clean)) {
+      throw new Error('Acción no disponible: ' + clean.substring(0, 60));
+    }
+    var def = registry[clean];
+    if (def.roles.indexOf(ctx.role) === -1) {
+      throw new Error('PERM: Tu rol (' + ctx.role + ') no tiene permiso para esta acción.');
+    }
+    return def.fn.apply(null, Array.isArray(fnArgs) ? fnArgs : []);
+  };
+
+  var result = runOne(action, args);
+  var refreshed = null;
+  var failed = result && typeof result === 'object' && (result.ok === false || result.duplicate === true);
+  if (refreshAction && !failed) {
+    refreshed = runOne(refreshAction, refreshArgs);
+  }
+  return { result: result, refreshed: refreshed };
 }

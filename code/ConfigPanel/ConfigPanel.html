@@ -396,21 +396,65 @@
     
     function cpRemoveToken() {
       try { localStorage.removeItem('gymbarsAdminToken'); } catch (_) {}
+      cpSessionClear();
+    }
+
+    /** Caché segura en sessionStorage (ligada a la sesión actual y borrada al cerrar sesión). */
+    var CP_SESS_PREFIX = 'gb_adm_v2:';
+
+    function cpSessionSalt_() {
+      var t = cpGetToken();
+      return t ? t.slice(-8) : 'sheet';
+    }
+
+    function cpSessionGet(key, maxAgeMs) {
+      try {
+        var raw = sessionStorage.getItem(CP_SESS_PREFIX + cpSessionSalt_() + ':' + key);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed.at !== 'number') return null;
+        if (maxAgeMs && (Date.now() - parsed.at) > maxAgeMs) return null;
+        return parsed;
+      } catch (_) { return null; }
+    }
+
+    function cpSessionSet(key, data) {
+      try {
+        sessionStorage.setItem(CP_SESS_PREFIX + cpSessionSalt_() + ':' + key, JSON.stringify({ at: Date.now(), data: data }));
+      } catch (_) {}
+    }
+
+    function cpSessionDel(key) {
+      try { sessionStorage.removeItem(CP_SESS_PREFIX + cpSessionSalt_() + ':' + key); } catch (_) {}
+    }
+
+    function cpSessionClear() {
+      try {
+        var keys = [];
+        for (var i = 0; i < sessionStorage.length; i++) {
+          var k = sessionStorage.key(i);
+          if (k && k.indexOf(CP_SESS_PREFIX) === 0) keys.push(k);
+        }
+        keys.forEach(function (k) { sessionStorage.removeItem(k); });
+      } catch (_) {}
     }
 
     function cpInitWebAuth() {
       cpShowGateView('checking');
       var chkMsg = document.getElementById('cp-gate-checking-msg');
-      if (chkMsg) chkMsg.textContent = 'Validando permisos en la hoja de cálculo de Google Sheets...';
+      if (chkMsg) chkMsg.textContent = 'Validando permisos y cargando panel…';
       var token = cpGetToken();
 
       google.script.run
         .withSuccessHandler(function (res) {
           if (res && res.authorized) {
+            CP.pendingBoot = res.boot || null;
             cpOnAccessGranted(res.email, res.role, res.entorno);
           } else if (res && res.unauthorized) {
+            cpSessionClear();
             cpShowGateUnauthorized(res.email, res.error);
           } else {
+            cpSessionClear();
             cpShowGateView('login');
           }
         })
@@ -418,10 +462,12 @@
           cpShowGateView('login');
           cpSetGateError((err && err.message) ? err.message : 'Error al verificar acceso.');
         })
-        .cpVerifyAdminAccess(token);
+        .cpVerifyAdminAccess(token, { bootTab: CP_START_TAB });
     }
 
     function cpOnAccessGranted(email, role, entorno) {
+      var boot = CP.pendingBoot || null;
+      CP.pendingBoot = null;
       CP.role = role || 'Admin';
       var banner = document.getElementById('cp-env-banner');
       if (banner) banner.hidden = entorno !== 'staging';
@@ -443,9 +489,22 @@
       if (!CP_TABS[start] || (CP_TABS[start].role === 'admin' && CP.role !== 'Admin')) start = 'progreso';
       CP_START_TAB = start;
 
-      // Carga diferida: si entramos a una pestaña de gestión (Progreso, Miembros…),
-      // no bloqueamos el arranque esperando los datos del sitio web (cpGetData).
-      if (CP.role === 'Admin' && CP_SITE_TABS[start]) {
+      // Precarga desde la respuesta de arranque (1 sola llamada RPC en vez de 2–3).
+      if (boot) {
+        if (boot.pendingCounts && typeof gbUpdateMessageBadge === 'function') {
+          gbUpdateMessageBadge(boot.pendingCounts.Pendiente || 0);
+          if (typeof gbViewSet === 'function') gbViewSet('badge', boot.pendingCounts.Pendiente || 0);
+        }
+        if (boot.siteData && CP.role === 'Admin') {
+          CP.siteLoaded = true;
+          cpApplyData(boot.siteData);
+        } else if (boot.data && typeof gbPrimeBootTab === 'function') {
+          gbPrimeBootTab(boot.tab || start, boot.data);
+        }
+      }
+
+      // Carga diferida: si entramos a una pestaña del sitio web sin boot.siteData, pedir cpGetData.
+      if (CP.role === 'Admin' && CP_SITE_TABS[start] && !CP.siteLoaded) {
         cpLoadData(start);
       } else {
         cpSetBooting(true);
@@ -570,6 +629,7 @@
               google.script.run
                 .withSuccessHandler(function (authRes) {
                   if (authRes && authRes.authorized) {
+                    CP.pendingBoot = authRes.boot || null;
                     cpOnAccessGranted(authRes.email, authRes.role, authRes.entorno);
                   } else if (authRes && authRes.unauthorized) {
                     cpShowGateUnauthorized(authRes.email, authRes.error);
@@ -582,7 +642,7 @@
                   cpShowGateView('login');
                   cpSetGateError((err && err.message) ? err.message : 'Error al verificar acceso.');
                 })
-                .cpVerifyAdminAccess(res.token);
+                .cpVerifyAdminAccess(res.token, { bootTab: CP_START_TAB });
             } else {
               cpShowGateView('login');
               cpSetGateError((res && res.error) || 'No se pudo iniciar sesión con Google.');
@@ -979,23 +1039,21 @@
      * @param {Array} args
      */
     function cpSaveAndReload(fn, args) {
-      cpRun(fn, args, {
+      cpRun('panel.exec', [fn, args || [], 'cpGetData', []], {
         busy: 'Guardando…',
-        ok: function (result) {
-          cpRun('cpGetData', [], {
-            busy: false,
-            ok: function (data) {
-              var scroll = document.getElementById('cp-body').scrollTop;
-              cpApplyData(data);
-              cpSwitchTab(CP.tab, true);
-              document.getElementById('cp-body').scrollTop = scroll;
-              cpToast((result && result.message) || 'Cambios guardados.', result && result.warning ? 'warn' : 'ok');
-            },
-            fail: function (message) {
-              cpClearDirty(CP.tab);
-              cpToast('Se guardó, pero no se pudo recargar: ' + message, 'warn');
-            }
-          });
+        ok: function (pack) {
+          var result = pack && pack.result;
+          var data = pack && pack.refreshed;
+          if (data) {
+            var scroll = document.getElementById('cp-body').scrollTop;
+            CP.siteLoaded = true;
+            cpApplyData(data);
+            cpSwitchTab(CP.tab, true);
+            document.getElementById('cp-body').scrollTop = scroll;
+          } else {
+            cpClearDirty(CP.tab);
+          }
+          cpToast((result && result.message) || 'Cambios guardados.', result && result.warning ? 'warn' : 'ok');
         }
       });
     }

@@ -87,6 +87,20 @@
 
   var GBF = { data: null, seq: 0, query: '', tipo: '', showInactive: false, at: 0, filterKey: '' };
 
+  function gbApplyFinances_(r, fKey) {
+    if (!r) return;
+    var skel = document.getElementById('gb-f-skeleton');
+    if (skel) skel.innerHTML = '';
+    GBF.data = r;
+    GBF.at = Date.now();
+    GBF.filterKey = fKey;
+    gbViewSet('finances:' + fKey, r);
+    (r.movimientos || []).forEach(function (m) {
+      m._h = gbNorm([m.id, m.concepto, m.detalle, m.fecha].join(' '));
+    });
+    gbRenderFinances();
+  }
+
   function gbShowFinances() {
     gbRefreshMessageBadge();
     var desde = document.getElementById('gb-f-desde');
@@ -95,8 +109,21 @@
     if (!desde.value) desde.value = gbToday().slice(0, 8) + '01';
     var f = gbFinanceFilters_();
     var fKey = f.periodo + '|' + f.desde + '|' + f.hasta;
-    if (GBF.data && GBF.filterKey === fKey && gbViewGet('finances', 30000)) {
-      gbRenderFinances();
+    var boot = f.periodo === 'mes' ? gbViewGet('finances_boot', 120000) : null;
+    if (boot) {
+      gbInvalidateViews(['finances_boot']);
+      gbApplyFinances_(boot, fKey);
+      return;
+    }
+    var fresh = gbViewGet('finances:' + fKey, 120000);
+    if (fresh) {
+      gbApplyFinances_(fresh, fKey);
+      return;
+    }
+    var stale = typeof gbViewStale === 'function' ? gbViewStale('finances:' + fKey, 600000) : null;
+    if (stale) {
+      gbApplyFinances_(stale, fKey);
+      gbLoadFinances(true);
       return;
     }
     gbLoadFinances();
@@ -118,16 +145,18 @@
     var fKey = filters.periodo + '|' + filters.desde + '|' + filters.hasta;
     gbCall('finances.overview', [filters], function (r) {
       if (seq !== GBF.seq) return;
-      skel.innerHTML = '';
-      GBF.data = r;
-      GBF.at = Date.now();
-      GBF.filterKey = fKey;
-      gbViewSet('finances', true);
-      (r.movimientos || []).forEach(function (m) {
-        m._h = gbNorm([m.id, m.concepto, m.detalle, m.fecha].join(' '));
-      });
-      gbRenderFinances();
+      gbApplyFinances_(r, fKey);
     }, { fail: function (msg) { skel.innerHTML = ''; if (!silent) cpToast(msg, 'error'); } });
+  }
+
+  /** Ejecuta una acción de finanzas y recarga el resumen en UN solo RPC. */
+  function gbFinancesExec_(action, args, onOk, opts) {
+    var filters = gbFinanceFilters_();
+    var fKey = filters.periodo + '|' + filters.desde + '|' + filters.hasta;
+    gbExec(action, args, 'finances.overview', [filters], function (r, overview) {
+      if (overview) gbApplyFinances_(overview, fKey);
+      if (onOk) onOk(r);
+    }, opts);
   }
 
   function gbCalcLocalTotal_(p, qty) {
@@ -220,10 +249,9 @@
         label: label, fits: function (p) { return !!p.activo !== activo; },
         ask: function (n) { return '¿' + label + ' ' + gbPlural(n, 'producto', 'productos') + '?'; },
         run: function (items, listo) {
-          gbCall('products.bulkStatus', [items.map(function (p) { return p.productoId; }), activo], function (r) {
+          gbFinancesExec_('products.bulkStatus', [items.map(function (p) { return p.productoId; }), activo], function (r) {
             listo();
             cpToast(gbPlural(r.cambiados, 'producto actualizado', 'productos actualizados') + '.', 'ok');
-            gbLoadFinances(true);
           });
         }
       };
@@ -344,10 +372,9 @@
         label: 'Anular', danger: true,
         ask: function (n) { return '¿Anular ' + gbPlural(n, 'movimiento', 'movimientos') + '? No se puede deshacer. Las unidades vendidas vuelven al inventario si el producto controla stock.'; },
         run: function (sel, listo) {
-          gbCall('finances.bulkRemove', [sel.map(function (m) { return { tipo: m.tipo, id: m.id }; })], function (r) {
+          gbFinancesExec_('finances.bulkRemove', [sel.map(function (m) { return { tipo: m.tipo, id: m.id }; })], function (r) {
             listo();
             cpToast(gbPlural(r.cambiados, 'movimiento anulado', 'movimientos anulados') + (r.omitidos ? ', ' + gbPlural(r.omitidos, 'omitido', 'omitidos') : '') + '.', 'ok');
-            gbLoadFinances(true);
           });
         }
       }]
@@ -363,10 +390,9 @@
   function gbQuickSell_(productoId, qty) {
     var p = gbProductById_(productoId);
     if (!p) return;
-    gbCall('sales.register', [{ productoId: productoId, cantidad: Number(qty) || 1 }], function (r) {
+    gbFinancesExec_('sales.register', [{ productoId: productoId, cantidad: Number(qty) || 1 }], function (r) {
       if (!r.ok) { cpToast(r.message || 'No se pudo registrar la venta.', 'warn'); return; }
       cpToast('Venta registrada: ' + r.venta.producto + (r.venta.cantidad > 1 ? ' × ' + r.venta.cantidad : '') + ' (' + gbMoney(r.venta.total) + ').', 'ok');
-      gbLoadFinances(true);
     });
   }
 
@@ -388,11 +414,10 @@
         { label: 'Registrar venta', kind: 'primary', onClick: function (h) {
           var data = gbFormData(h.body);
           data.productoId = p.productoId;
-          gbCall('sales.register', [data], function (r) {
+          gbFinancesExec_('sales.register', [data], function (r) {
             if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
             h.close();
             cpToast('Venta registrada: ' + gbMoney(r.venta.total) + '.', 'ok');
-            gbLoadFinances(true);
           });
         } }
       ]
@@ -429,10 +454,9 @@
         label: 'Eliminar', kind: 'danger', onClick: function (h) {
           gbConfirm('¿Eliminar «' + p.nombre + '» del catálogo? Las ventas ya registradas se conservan en el historial.',
             { title: 'Eliminar producto', okLabel: 'Eliminar', danger: true }, function () {
-            gbCall('products.delete', [p.productoId], function () {
+            gbFinancesExec_('products.delete', [p.productoId], function () {
               h.close();
               cpToast('Producto eliminado.', 'ok');
-              gbLoadFinances(true);
             });
           });
         }
@@ -441,11 +465,10 @@
         { label: editing ? 'Guardar cambios' : 'Crear producto', kind: 'primary', onClick: function (h) {
           var data = gbFormData(h.body);
           if (editing) data.productoId = p.productoId;
-          gbCall('products.save', [data], function (r) {
+          gbFinancesExec_('products.save', [data], function (r) {
             if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
             h.close();
             cpToast(editing ? 'Producto actualizado.' : 'Producto creado.', 'ok');
-            gbLoadFinances(true);
           });
         } }
       ])
@@ -471,11 +494,10 @@
         { label: 'Cancelar', onClick: function (h) { h.close(); } },
         { label: 'Guardar gasto', kind: 'primary', onClick: function (h) {
           var data = gbFormData(h.body);
-          gbCall('expenses.register', [data], function (r) {
+          gbFinancesExec_('expenses.register', [data], function (r) {
             if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
             h.close();
             cpToast('Gasto registrado (' + gbMoney(r.gasto.monto) + ').', 'ok');
-            gbLoadFinances(true);
           });
         } }
       ]
@@ -523,9 +545,8 @@
     var isSale = rm.getAttribute('data-mov-kind') === 'venta';
     gbConfirm(isSale ? '¿Anular esta venta? Si el producto controla stock, las unidades se devolverán al inventario.' : '¿Eliminar este gasto?',
       { title: isSale ? 'Anular venta' : 'Eliminar gasto', okLabel: isSale ? 'Anular venta' : 'Eliminar', danger: true }, function () {
-      gbCall(isSale ? 'sales.remove' : 'expenses.remove', [id], function () {
+      gbFinancesExec_(isSale ? 'sales.remove' : 'expenses.remove', [id], function () {
         cpToast(isSale ? 'Venta anulada.' : 'Gasto eliminado.', 'ok');
-        gbLoadFinances(true);
       });
     });
   });

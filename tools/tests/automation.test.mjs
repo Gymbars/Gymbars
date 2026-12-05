@@ -1143,3 +1143,60 @@ test('ninguna página usa confirm(), alert() ni prompt(): Google los bloquea en 
     assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /(?<![\w.$])(?:window\.)?(?:confirm|alert|prompt)\(/, f);
   });
 });
+
+test('fase 2 rendimiento: arranque en 1 RPC, panel.exec con roles, caché versionada y Sheets batchGet', () => {
+  const h = env();
+  const m = h.addMember({ Nombres: 'Ana', Apellidos: 'Vega' });
+
+  // 1. cpVerifyAdminAccess con bootTab devuelve los datos iniciales en la misma llamada
+  const boot = h.plain(h.ctx.cpVerifyAdminAccess(ADMIN, { bootTab: 'progreso' }));
+  assert.equal(boot.authorized, true);
+  assert.equal(boot.boot.tab, 'progreso');
+  assert.equal(boot.boot.data.miembros.activos, 1);
+
+  // Sin sesión válida nunca entrega boot
+  const denied = h.plain(h.ctx.cpVerifyAdminAccess('', { bootTab: 'progreso' }));
+  assert.equal(denied.authorized, false);
+  assert.equal(denied.boot, undefined);
+
+  // 2. panel.exec ejecuta mutación + refresco en 1 llamada y respeta roles
+  const execRes = h.plain(h.admin('panel.exec', 'members.setStatus', [m.MemberID, 'Inactivo'], 'members.get', [m.MemberID]));
+  assert.equal(execRes.result.ok, true);
+  assert.equal(execRes.refreshed.member.estado, 'Inactivo');
+
+  // Coach no puede ejecutar acciones solo Admin dentro de panel.exec ni recursión
+  assert.throws(() => h.coach('panel.exec', 'cpBackup', [], '', []), /PERM:/);
+  assert.throws(() => h.admin('panel.exec', 'panel.exec', [], '', []), /no disponible/);
+
+  // 3. La caché versionada se invalida automáticamente al escribir
+  const p1 = h.plain(h.admin('progress.overview'));
+  assert.equal(p1.miembros.inactivos, 1);
+  h.admin('members.setStatus', m.MemberID, 'Activo');
+  const p2 = h.plain(h.admin('progress.overview'));
+  assert.equal(p2.miembros.activos, 1);
+
+  // 4. gbPrefetchTables_ usa Sheets.Spreadsheets.Values.batchGet cuando está disponible
+  let batchCalls = 0;
+  const origSs = h.ctx.ss_;
+  h.ctx.ss_ = () => Object.assign(origSs(), { getId: () => 'TEST_SS_ID' });
+  h.ctx.Sheets = {
+    Spreadsheets: {
+      Values: {
+        batchGet: (_id, opts) => {
+          batchCalls++;
+          return {
+            valueRanges: opts.ranges.map(r => {
+              const name = r.replace(/^'|'$/g, '').replace(/''/g, "'");
+              const sh = h.sheets[name];
+              return { values: sh ? sh.data : [] };
+            })
+          };
+        }
+      }
+    }
+  };
+  h.ctx.gbBumpDataVersion_();
+  const withBatch = h.plain(h.admin('members.search', '', {}));
+  assert.equal(withBatch.total, 1);
+  assert.equal(batchCalls, 1, 'members.search leyó todas sus pestañas en 1 sola llamada batchGet');
+});

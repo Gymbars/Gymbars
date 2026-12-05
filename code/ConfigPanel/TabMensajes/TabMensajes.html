@@ -51,9 +51,27 @@
     });
   })();
 
+  function gbApplyMessages_(r, filterKey, loadedWithQuery) {
+    if (!r) return;
+    GBMS.items = (r.items || []).map(gbIndexMessage_);
+    GBMS.total = r.total || 0;
+    GBMS.counts = r.counts || GBMS.counts;
+    GBMS.loadedWithQuery = !!loadedWithQuery;
+    GBMS.at = Date.now();
+    GBMS.filterKey = filterKey;
+    gbUpdateMessageBadge(GBMS.counts.Pendiente);
+    gbRenderMessages();
+  }
+
   function gbShowMessages() {
     var key = document.getElementById('gb-ms-estado').value + '|' + document.getElementById('gb-ms-tipo').value + '|' + document.getElementById('gb-ms-canal').value + '|' + GBMS.query.trim();
-    if (GBMS.at && GBMS.filterKey === key && (Date.now() - GBMS.at) < 30000) {
+    var boot = key === 'Pendiente|||' ? gbViewGet('messages_boot', 120000) : null;
+    if (boot) {
+      gbInvalidateViews(['messages_boot']);
+      gbApplyMessages_(boot, key, false);
+      return;
+    }
+    if (GBMS.at && GBMS.filterKey === key && (Date.now() - GBMS.at) < 120000) {
       gbRenderMessages();
       return;
     }
@@ -109,10 +127,19 @@
       return {
         label: label, danger: danger, fits: fits, ask: ask,
         run: function (sel, listo) {
-          gbCall('messages.bulkStatus', [sel.map(function (m) { return m.mensajeId; }), estado], function (r) {
+          var q = GBMS.query.trim();
+          var filters = {
+            estado: document.getElementById('gb-ms-estado').value,
+            tipo: document.getElementById('gb-ms-tipo').value,
+            canal: document.getElementById('gb-ms-canal').value,
+            query: q,
+            limit: 200
+          };
+          var key = filters.estado + '|' + filters.tipo + '|' + filters.canal + '|' + q;
+          gbExec('messages.bulkStatus', [sel.map(function (m) { return m.mensajeId; }), estado], 'messages.list', [filters], function (r, listRes) {
             listo();
             cpToast(gbPlural(r.cambiados, 'mensaje actualizado', 'mensajes actualizados') + '.', 'ok');
-            gbLoadMessages();
+            if (listRes) gbApplyMessages_(listRes, key, !!q); else gbLoadMessages();
           });
         }
       };

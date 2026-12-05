@@ -7,14 +7,20 @@
 
   function gbShowProgress(force) {
     var root = document.getElementById('gb-progress');
-    var cached = !force ? gbViewGet('progress', 30000) : null;
-    if (cached) {
+    var fresh = !force ? gbViewGet('progress', 120000) : null;
+    if (fresh) {
       root.setAttribute('data-loaded', '1');
-      gbRenderProgress(cached);
+      gbRenderProgress(fresh);
       gbRefreshMessageBadge();
       return;
     }
-    if (!root.getAttribute('data-loaded')) root.innerHTML = gbSkeleton(6);
+    var stale = !force && typeof gbViewStale === 'function' ? gbViewStale('progress', 600000) : null;
+    if (stale) {
+      root.setAttribute('data-loaded', '1');
+      gbRenderProgress(stale);
+    } else if (!root.getAttribute('data-loaded')) {
+      root.innerHTML = gbSkeleton(6);
+    }
     gbCall('progress.overview', [], function (overview) {
       root.setAttribute('data-loaded', '1');
       gbViewSet('progress', overview);

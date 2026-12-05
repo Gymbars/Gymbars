@@ -60,6 +60,18 @@ function gbDaysText_(n) {
  * @return {{ok:boolean, hoy:Object, miembros:Object, atencion:Object[], semanas:Object[]}}
  */
 function gbProgressOverview_() {
+  var compute = function () {
+    if (typeof gbPrefetchTables_ === 'function') {
+      gbPrefetchTables_(['members', 'payments', 'attendance', 'measurements', 'dropins', 'challenges', 'scores', 'config']);
+    }
+    return gbProgressOverviewCompute_();
+  };
+  return typeof gbCachedView_ === 'function'
+    ? gbCachedView_('prog:' + gbToday_(), 120, compute)
+    : compute();
+}
+
+function gbProgressOverviewCompute_() {
   var today = gbToday_();
   var todayDate = gbParseDate_(today);
   var options = gbPaymentOptions_();

@@ -41,6 +41,22 @@
     });
   }
 
+  /**
+   * Ejecuta una mutación y una recarga en UNA sola llamada RPC (panel.exec).
+   * Evita pagar 2 viajes de red seguidos tras cada guardado.
+   */
+  function gbExec(action, args, refreshAction, refreshArgs, ok, opts) {
+    opts = opts || {};
+    cpRun('panel.exec', [action, args || [], refreshAction || '', refreshArgs || []], {
+      busy: true,
+      scope: opts.scope,
+      ok: function (pack) {
+        if (ok) ok(pack ? pack.result : null, pack ? pack.refreshed : null);
+      },
+      fail: opts.fail || function (message) { cpToast(message, 'error'); }
+    });
+  }
+
   /** Esqueleto de carga (el mismo en todas las pestañas y ventanas; sin textos). */
   function gbSkeleton(rows) {
     var out = '<div class="cp-skeleton" role="status" aria-label="Cargando">';
@@ -57,18 +73,99 @@
 
   function gbViewGet(key, maxAgeMs) {
     var entry = GB.views[key];
+    if (!entry && typeof cpSessionGet === 'function') {
+      var fromSess = cpSessionGet('v:' + key, maxAgeMs || 300000);
+      if (fromSess) {
+        GB.views[key] = fromSess;
+        entry = fromSess;
+      }
+    }
     if (!entry) return null;
     if (maxAgeMs && (Date.now() - entry.at) > maxAgeMs) return null;
     return entry.data;
   }
 
+  /** Devuelve el último snapshot en caché (incluso si está vencido) para pintar al instante (SWR). */
+  function gbViewStale(key, maxStaleMs) {
+    var entry = GB.views[key];
+    if (!entry && typeof cpSessionGet === 'function') {
+      entry = cpSessionGet('v:' + key, maxStaleMs || 600000);
+      if (entry) GB.views[key] = entry;
+    }
+    if (!entry) return null;
+    if (maxStaleMs && (Date.now() - entry.at) > maxStaleMs) return null;
+    return entry.data;
+  }
+
   function gbViewSet(key, data) {
     GB.views[key] = { data: data, at: Date.now() };
+    if (typeof cpSessionSet === 'function') cpSessionSet('v:' + key, data);
   }
 
   function gbInvalidateViews(keys) {
-    if (!keys) { GB.views = {}; return; }
-    keys.forEach(function (k) { delete GB.views[k]; });
+    if (!keys) {
+      GB.views = {};
+      if (typeof cpSessionClear === 'function') cpSessionClear();
+      return;
+    }
+    keys.forEach(function (k) {
+      delete GB.views[k];
+      if (typeof cpSessionDel === 'function') cpSessionDel('v:' + k);
+    });
+  }
+
+  /** Precarga los datos que llegaron en el RPC único de arranque (cpVerifyAdminAccess). */
+  function gbPrimeBootTab(tab, data) {
+    if (!data) return;
+    if (tab === 'progreso') {
+      gbViewSet('progress', data);
+    } else if (tab === 'miembros' && data.items) {
+      GB.members.items = data.items.map(function (m) {
+        m._h = gbNorm([m.memberId, m.nombre, m.telefono, m.dpi, m.dpiMasked, m.correo].join(' '));
+        return m;
+      });
+      GB.members.total = data.totalMiembros || data.items.length;
+      GB.members.at = Date.now();
+      gbViewSet('members', { items: GB.members.items, total: GB.members.total });
+    } else if (tab === 'asistencia') {
+      gbViewSet('attendance', data);
+    } else if (tab === 'finanzas') {
+      gbViewSet('finances_boot', data);
+    } else if (tab === 'retos') {
+      gbViewSet('challenges', data);
+    } else if (tab === 'mensajes') {
+      gbViewSet('messages_boot', data);
+    } else if (tab === 'ajustes') {
+      gbViewSet('settings_boot', data);
+    }
+  }
+
+  /** Actualiza un miembro en la lista local a partir de su ficha (evita llamar a members.search tras editar). */
+  function gbPatchMemberFromFicha(d) {
+    if (!d || !d.member) return;
+    gbInvalidateViews(['progress', 'finances', 'settings', 'badge']);
+    if (!GB.members.items) {
+      GB.members.at = 0;
+      return;
+    }
+    var m = Object.assign({}, d.member);
+    m.pago = d.pago || m.pago;
+    m.ultimoPago = (d.pagos && d.pagos.length && d.pagos[0].fecha) ? d.pagos[0].fecha : (m.ultimoPago || '');
+    m._h = gbNorm([m.memberId, m.nombre, m.telefono, m.dpi, m.dpiMasked, m.correo].join(' '));
+    var idx = -1;
+    for (var i = 0; i < GB.members.items.length; i++) {
+      if (GB.members.items[i].memberId === m.memberId) { idx = i; break; }
+    }
+    if (idx !== -1) GB.members.items[idx] = m;
+    else {
+      GB.members.items.push(m);
+      GB.members.total = (GB.members.total || 0) + 1;
+    }
+    GB.members.at = Date.now();
+    gbViewSet('members', { items: GB.members.items, total: GB.members.total });
+    if (typeof gbApplyMembersFilter === 'function' && document.getElementById('gb-m-list')) {
+      gbApplyMembersFilter();
+    }
   }
 
   /** Minúsculas y sin tildes (igual que gbSearchText_ en el servidor). */
@@ -79,20 +176,28 @@
   /** Marca la lista como vieja para que se vuelva a pedir (tras guardar un pago, editar un miembro…). */
   function gbInvalidateMembers() {
     GB.members.at = 0;
-    gbInvalidateViews(['progress', 'finances', 'settings', 'badge']);
+    gbInvalidateViews(['members', 'progress', 'finances', 'settings', 'badge']);
   }
 
   /**
-   * Entrega la lista de miembros a cb. Si ya hay una en memoria la entrega al instante y, si tiene más de
-   * 30 s, la refresca en segundo plano y vuelve a llamar a cb con los datos nuevos.
+   * Entrega la lista de miembros a cb. Si ya hay una en memoria o sessionStorage la entrega al instante y,
+   * si tiene más de 120 s, la refresca en segundo plano y vuelve a llamar a cb con los datos nuevos.
    */
   function gbGetMembers(cb, opts) {
     opts = opts || {};
     var cache = GB.members;
+    if (!cache.items && !opts.force) {
+      var saved = gbViewStale('members', 300000);
+      if (saved && Array.isArray(saved.items)) {
+        cache.items = saved.items;
+        cache.total = saved.total || saved.items.length;
+        cache.at = (GB.views.members && GB.views.members.at) || 0;
+      }
+    }
     var age = Date.now() - cache.at;
     if (cache.items && !opts.force) {
       cb(cache, false);
-      if (age < 30000) return;
+      if (age < 120000) return;
     }
     if (cache.waiting) { cache.waiting.push(cb); return; }
     cache.waiting = [cb];
@@ -104,6 +209,7 @@
       });
       cache.total = result.totalMiembros;
       cache.at = Date.now();
+      gbViewSet('members', { items: cache.items, total: cache.total });
       var waiting = cache.waiting; cache.waiting = null;
       waiting.forEach(function (f) { f(cache, true); });
     }, { fail: function (message) { cache.waiting = null; cpToast(message, 'error'); } });

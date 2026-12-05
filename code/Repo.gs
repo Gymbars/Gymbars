@@ -30,12 +30,221 @@ var GB_REQ_CACHE_ = null;
 
 function gbWithRequestCache_(fn) {
   if (GB_REQ_CACHE_) return fn();
-  GB_REQ_CACHE_ = { ss: null, today: null, sheets: {}, headers: {}, lists: {}, config: null };
+  GB_REQ_CACHE_ = { ss: null, today: null, sheets: {}, headers: {}, lists: {}, config: null, dataVer: null };
   try {
     return fn();
   } finally {
     GB_REQ_CACHE_ = null;
   }
+}
+
+/** Contador local monotónico para asegurar versiones únicas incluso dentro del mismo ms. */
+var GB_VER_SEQ_ = 0;
+
+function gbDataVersion_() {
+  if (GB_REQ_CACHE_ && GB_REQ_CACHE_.dataVer) return GB_REQ_CACHE_.dataVer;
+  var ver = '1';
+  try {
+    var cached = CacheService.getScriptCache().get('GB_DATA_VER');
+    if (cached) ver = cached;
+  } catch (_) {}
+  if (GB_REQ_CACHE_) GB_REQ_CACHE_.dataVer = ver;
+  return ver;
+}
+
+function gbBumpDataVersion_() {
+  var next = String(Date.now()) + '_' + (++GB_VER_SEQ_);
+  try { CacheService.getScriptCache().put('GB_DATA_VER', next, 21600); } catch (_) {}
+  if (GB_REQ_CACHE_) GB_REQ_CACHE_.dataVer = next;
+  return next;
+}
+
+/** Lee un JSON guardado en CacheService (soporta objetos divididos en fragmentos de 90 KB). */
+function gbCacheGetJson_(key) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var raw = cache.get(key);
+    if (!raw) return null;
+    if (raw.indexOf('__CHUNKS__:') === 0) {
+      var n = parseInt(raw.slice(11), 10) || 0;
+      if (n <= 0 || n > 12) return null;
+      var keys = [];
+      for (var i = 0; i < n; i++) keys.push(key + ':' + i);
+      var map = typeof cache.getAll === 'function' ? cache.getAll(keys) : null;
+      var parts = [];
+      for (var j = 0; j < n; j++) {
+        var part = map ? map[keys[j]] : cache.get(keys[j]);
+        if (part == null) return null;
+        parts.push(part);
+      }
+      raw = parts.join('');
+    }
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Guarda un JSON en CacheService dividiéndolo si supera 90 KB (límite de GAS: 100 KB/clave). */
+function gbCachePutJson_(key, value, ttlSeconds) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var raw = JSON.stringify(value);
+    var ttl = ttlSeconds || 120;
+    if (raw.length <= 90000) {
+      cache.put(key, raw, ttl);
+      return;
+    }
+    var chunkSize = 90000;
+    var n = Math.ceil(raw.length / chunkSize);
+    if (n > 12) return;
+    var batch = {};
+    batch[key] = '__CHUNKS__:' + n;
+    for (var i = 0; i < n; i++) {
+      batch[key + ':' + i] = raw.slice(i * chunkSize, (i + 1) * chunkSize);
+    }
+    if (typeof cache.putAll === 'function') cache.putAll(batch, ttl);
+    else Object.keys(batch).forEach(function (k) { cache.put(k, batch[k], ttl); });
+  } catch (_) {}
+}
+
+/**
+ * Caché entre peticiones para vistas pesadas del panel, invalidada al instante cuando
+ * cualquier tabla cambia (versión en CacheService).
+ */
+function gbCachedView_(viewKey, ttlSeconds, computeFn) {
+  var key = 'GB_V_' + gbDataVersion_() + '_' + viewKey;
+  var hit = gbCacheGetJson_(key);
+  if (hit !== null) return hit;
+  var value = computeFn();
+  gbCachePutJson_(key, value, ttlSeconds || 120);
+  return value;
+}
+
+/** Envuelve un nombre de pestaña para A1 notation de Sheets API v4. */
+function gbQuoteRange_(sheetName, rangeSuffix) {
+  var escaped = "'" + String(sheetName).replace(/'/g, "''") + "'";
+  return rangeSuffix ? escaped + '!' + rangeSuffix : escaped;
+}
+
+/**
+ * Lee múltiples pestañas en UNA sola llamada HTTP usando el servicio avanzado Sheets v4.
+ * Devuelve un mapa { nombrePestaña: matriz2D } o null si Sheets API no está disponible.
+ */
+function gbSheetsBatchRead_(sheetNames, opts) {
+  if (!sheetNames || !sheetNames.length) return {};
+  if (typeof Sheets === 'undefined' || !Sheets || !Sheets.Spreadsheets || !Sheets.Spreadsheets.Values) return null;
+  try {
+    var ss = ss_();
+    if (!ss || typeof ss.getId !== 'function') return null;
+    var ssId = ss.getId();
+    if (!ssId) return null;
+    opts = opts || {};
+    var ranges = sheetNames.map(function (n) { return gbQuoteRange_(n); });
+    var resp = Sheets.Spreadsheets.Values.batchGet(ssId, {
+      ranges: ranges,
+      valueRenderOption: opts.valueRenderOption || 'UNFORMATTED_VALUE',
+      dateTimeRenderOption: 'FORMATTED_STRING'
+    });
+    var valueRanges = (resp && resp.valueRanges) || [];
+    var out = {};
+    for (var i = 0; i < sheetNames.length; i++) {
+      out[sheetNames[i]] = (valueRanges[i] && valueRanges[i].values) || [];
+    }
+    return out;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Obtiene existencia y número de filas de datos de varias pestañas en 2 llamadas HTTP
+ * (en vez de 2N llamadas secuenciales a SpreadsheetApp). Devuelve null si falla.
+ */
+function gbSheetsRowCounts_(sheetNames) {
+  if (!sheetNames || !sheetNames.length) return {};
+  if (typeof Sheets === 'undefined' || !Sheets || !Sheets.Spreadsheets || !Sheets.Spreadsheets.Values) return null;
+  try {
+    var ss = ss_();
+    if (!ss || typeof ss.getId !== 'function') return null;
+    var ssId = ss.getId();
+    if (!ssId) return null;
+    var meta = Sheets.Spreadsheets.get(ssId, { fields: 'sheets.properties.title' });
+    var existing = {};
+    ((meta && meta.sheets) || []).forEach(function (s) {
+      if (s && s.properties && s.properties.title) existing[s.properties.title] = true;
+    });
+    var presentNames = sheetNames.filter(function (n) { return !!existing[n]; });
+    var out = {};
+    sheetNames.forEach(function (n) { out[n] = { exists: !!existing[n], rows: 0 }; });
+    if (!presentNames.length) return out;
+    var resp = Sheets.Spreadsheets.Values.batchGet(ssId, {
+      ranges: presentNames.map(function (n) { return gbQuoteRange_(n, 'A:A'); }),
+      majorDimension: 'COLUMNS',
+      valueRenderOption: 'UNFORMATTED_VALUE'
+    });
+    var valueRanges = (resp && resp.valueRanges) || [];
+    for (var i = 0; i < presentNames.length; i++) {
+      var col = (valueRanges[i] && valueRanges[i].values && valueRanges[i].values[0]) || [];
+      out[presentNames[i]].rows = Math.max(col.length - 1, 0);
+    }
+    return out;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Precarga varias tablas del esquema en GB_REQ_CACHE_ con UNA sola llamada a Sheets API v4.
+ * Si alguna pestaña falta o le faltan columnas opcionales, se omite para que gbList_ haga fallback seguro.
+ */
+function gbPrefetchTables_(keys) {
+  if (!GB_REQ_CACHE_ || !keys || !keys.length) return;
+  if (typeof Sheets === 'undefined' || !Sheets || !Sheets.Spreadsheets || !Sheets.Spreadsheets.Values) return;
+  var schema = gbSchema_();
+  var pending = [];
+  var seen = {};
+  keys.forEach(function (k) {
+    if (seen[k] || GB_REQ_CACHE_.lists[k]) return;
+    var spec = schema[k];
+    if (!spec) return;
+    seen[k] = true;
+    pending.push({ key: k, spec: spec });
+  });
+  if (!pending.length) return;
+
+  var batch = gbSheetsBatchRead_(pending.map(function (p) { return p.spec.name; }));
+  if (!batch) return;
+
+  pending.forEach(function (item) {
+    var spec = item.spec;
+    var raw = batch[spec.name];
+    if (!raw || !raw.length) return; // pestaña vacía o faltante: que gbList_ haga autoCreate / fallback
+    var headerRow = raw[0] || [];
+    var map = {};
+    headerRow.forEach(function (name, idx) {
+      var clean = String(name == null ? '' : name).trim();
+      if (clean && map[clean] === undefined) map[clean] = idx;
+    });
+    for (var h = 0; h < spec.headers.length; h++) {
+      if (map[spec.headers[h]] === undefined) return; // falta columna (p.ej. opcional por crear) → fallback
+    }
+    GB_REQ_CACHE_.headers[spec.name] = map;
+    var all = [];
+    for (var i = 1; i < raw.length; i++) {
+      var row = raw[i] || [];
+      var obj = { _row: i + 1 };
+      var empty = true;
+      for (var c = 0; c < spec.headers.length; c++) {
+        var colName = spec.headers[c];
+        var v = row[map[colName]];
+        obj[colName] = (v === undefined || v === null) ? '' : v;
+        if (obj[colName] !== '') empty = false;
+      }
+      if (!empty) all.push(obj);
+    }
+    GB_REQ_CACHE_.lists[item.key] = all;
+  });
 }
 
 function gbInvalidateReqCache_(key) {
@@ -116,8 +325,11 @@ function gbParseDate_(value) {
     var hasTime = m[4] !== undefined;
     return new Date(+m[1], +m[2] - 1, +m[3], hasTime ? +m[4] : 12, hasTime ? +m[5] : 0, hasTime && m[6] ? +m[6] : 0);
   }
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (m) return new Date(+m[3], +m[2] - 1, +m[1], 12, 0, 0);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    var hasT = m[4] !== undefined;
+    return new Date(+m[3], +m[2] - 1, +m[1], hasT ? +m[4] : 12, hasT ? +m[5] : 0, hasT && m[6] ? +m[6] : 0);
+  }
   return null;
 }
 
@@ -338,6 +550,7 @@ function gbNextIdFromSheet_(key, sheet, spec, map, lastRow) {
 }
 
 function gbInvalidateTableLists_(key) {
+  gbBumpDataVersion_();
   if (!GB_REQ_CACHE_) return;
   delete GB_REQ_CACHE_.lists[key];
   var prefix = key + ':tail:';

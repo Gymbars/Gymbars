@@ -285,36 +285,59 @@ function cpSafeWebsiteUrl_() {
 // ============================================================
 
 /**
+ * Precarga todas las pestañas del sitio en GB_REQ_CACHE_.cpRows en UNA sola llamada
+ * de Sheets API v4 (en lugar de 8+ lecturas secuenciales). Si Sheets API no está
+ * disponible, no hace nada y cpRows_ cae a SpreadsheetApp.
+ */
+function cpPrefetchSiteSheets_() {
+  if (typeof GB_REQ_CACHE_ === 'undefined' || !GB_REQ_CACHE_ || typeof gbSheetsBatchRead_ !== 'function') return;
+  if (!GB_REQ_CACHE_.cpRows) GB_REQ_CACHE_.cpRows = {};
+  var names = [
+    SHEETS.site, SHEETS.images, SHEETS.carousel, SHEETS.features,
+    SHEETS.programs, SHEETS.programDetail, SHEETS.schedule, SHEETS.social
+  ].filter(function (n) { return n && !GB_REQ_CACHE_.cpRows[n]; });
+  if (!names.length) return;
+  var batch = gbSheetsBatchRead_(names, { valueRenderOption: 'FORMATTED_VALUE' });
+  if (!batch) return;
+  names.forEach(function (n) {
+    var rows = batch[n] || [];
+    GB_REQ_CACHE_.cpRows[n] = rows.length > 1 ? rows.slice(1) : [];
+  });
+}
+
+/**
  * Devuelve todo lo que el panel necesita para pintarse.
- * No usa la caché del sitio: el panel siempre trabaja con la hoja real.
+ * Se cachea por versión en CacheService y se invalida al instante en cada guardado.
  *
  * @return {Object}
  */
 function cpGetData_() {
-  var sheet = cpSpreadsheet_();
+  var compute = function () {
+    cpPrefetchSiteSheets_();
+    var sheet = cpSpreadsheet_();
 
-  var data = {
-    site: cpReadSiteRows_(),
-    siteGroups: CP_SITE_GROUPS_,
-    images: cpReadImages_(),
-    imageUsage: cpImagesUsage_(),
-    carousel: cpReadCarousel_(),
-    features: cpReadFeatures_(),
-    programs: cpReadPrograms_(),
-    schedule: cpReadSchedule_(),
-    social: cpReadSocial_(),
-    log: cpReadLog_(),
-    system: {
-      webUrl: cpSafeWebsiteUrl_(),
-      sheetUrl: sheet.getUrl(),
-      sheetName: sheet.getName(),
-      folder: cpFolderInfo_(),
-      timeZone: Session.getScriptTimeZone(),
-      tabs: cpTabStatus_()
-    }
+    return {
+      site: cpReadSiteRows_(),
+      siteGroups: CP_SITE_GROUPS_,
+      images: cpReadImages_(),
+      imageUsage: cpImagesUsage_(),
+      carousel: cpReadCarousel_(),
+      features: cpReadFeatures_(),
+      programs: cpReadPrograms_(),
+      schedule: cpReadSchedule_(),
+      social: cpReadSocial_(),
+      log: cpReadLog_(),
+      system: {
+        webUrl: cpSafeWebsiteUrl_(),
+        sheetUrl: sheet.getUrl(),
+        sheetName: sheet.getName(),
+        folder: cpFolderInfo_(),
+        timeZone: Session.getScriptTimeZone(),
+        tabs: cpTabStatus_()
+      }
+    };
   };
-
-  return data;
+  return typeof gbCachedView_ === 'function' ? gbCachedView_('cpdata', 120, compute) : compute();
 }
 
 /**
@@ -543,7 +566,19 @@ function cpTabStatus_() {
   var system = gbSheetNames_();
   Object.keys(system).forEach(function (key) { names['gb_' + key] = system[key]; });
 
-  return Object.keys(names).map(function (key) {
+  var keys = Object.keys(names);
+  var batchCounts = typeof gbSheetsRowCounts_ === 'function'
+    ? gbSheetsRowCounts_(keys.map(function (k) { return names[k]; }))
+    : null;
+  if (batchCounts) {
+    return keys.map(function (key) {
+      var name = names[key];
+      var info = batchCounts[name] || { exists: false, rows: 0 };
+      return { key: key, name: name, exists: info.exists, rows: info.rows };
+    });
+  }
+
+  return keys.map(function (key) {
     var name = names[key];
     var tab = sheet.getSheetByName(name);
     return {
@@ -1107,15 +1142,17 @@ function cpCheckImages_() {
 // ===  Sistema  ==============================================
 // ============================================================
 
-/** Limpia la caché del sitio público. */
+/** Limpia la caché del sitio público y del panel. */
 function cpRefreshCache_() {
   refreshData_();
+  cpBustCache_();
   return cpOk_('Caché del sitio eliminada. Los cambios ya se ven al recargar.');
 }
 
 /** Crea las pestañas que falten (no borra datos). */
 function cpSetupSheets_() {
   var message = setupSheets_();
+  cpBustCache_();
   return cpOk_(message);
 }
 
@@ -1130,6 +1167,7 @@ function cpBackup_() {
     .makeCopy('Gymbars DB — respaldo ' + stamp, cpBackupFolder_());
 
   log_('backup', 'OK', copy.getName());
+  cpBustCache_();
   return {
     ok: true,
     message: 'Respaldo creado: ' + copy.getName(),
@@ -1335,6 +1373,10 @@ function cpBackupFolder_() {
 
 function cpBustCache_() {
   try { CacheService.getScriptCache().remove('gymbars:data'); } catch (_) {}
+  if (typeof gbBumpDataVersion_ === 'function') gbBumpDataVersion_();
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_ && GB_REQ_CACHE_.cpRows) {
+    GB_REQ_CACHE_.cpRows = {};
+  }
 }
 
 /** @param {string} text */
