@@ -1,8 +1,8 @@
 /**
- * InfoPagesDefaults.gs — Texto de fábrica de las páginas informativas (privacidad y términos).
+ * InfoPagesDefaults.gs — Texto de fábrica de la página «Políticas» (privacidad y términos).
  *
  * Cada elemento: [ícono, título, contenido, título en inglés, contenido en inglés].
- * El primero de cada página es su encabezado (contenido = subtítulo).
+ * El primero es el encabezado (contenido = subtítulo); luego privacidad, términos y contacto.
  * Se copia a la pestaña «Páginas informativas» al crearla (menú Gymbars → Crear pestañas
  * faltantes); desde ahí se edita. Este archivo solo se usa si la pestaña no tiene filas.
  *
@@ -21,8 +21,8 @@ function gbInfoDefaults_() {
   ];
 
   return {
-    'privacy': [
-      ['', 'Aviso de privacidad', updated, 'Privacy notice', updatedEn],
+    'policy': [
+      ['', 'Políticas', updated, 'Policies', updatedEn],
       ['fa-database', 'Qué datos guardamos',
         '• Datos de registro: nombre, apellidos, número de DPI, fecha de nacimiento, género, teléfono, correo e idioma preferido.\n' +
         '• Membresía y pagos: mensualidad, día de pago, estado de la membresía y pagos realizados.\n' +
@@ -75,10 +75,6 @@ function gbInfoDefaults_() {
         'El sitio no usa cookies de publicidad ni de seguimiento. Tu navegador solo guarda el idioma que eliges. Cuando el personal inicia sesión con Google en el panel, solo recibimos el correo de su cuenta.',
         'This website',
         'The website uses no advertising or tracking cookies. Your browser only stores the language you choose. When staff sign in to the panel with Google, we only receive their account email.'],
-      contact
-    ],
-    'terms': [
-      ['', 'Términos y condiciones', updated, 'Terms and conditions', updatedEn],
       ['fa-id-card', 'Membresía',
         '• Al inscribirte aceptas estos términos y las normas del gimnasio.\n' +
         '• Tus datos de registro deben ser verdaderos y estar al día.\n' +

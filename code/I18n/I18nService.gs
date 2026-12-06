@@ -8,7 +8,7 @@
  */
 
 /** Changes with the built-in files, so browsers read them again (checked by a test). */
-var I18N_BUILD_ = 'c8aa1f7119';
+var I18N_BUILD_ = '50ee657232';
 var I18N_BUILT_IN_ = ['en'];
 var I18N_SCOPES_ = ['site', 'admin'];
 var I18N_LANG_HEAD_ = ['Código', 'Nombre', 'Estado', 'Predeterminado'];

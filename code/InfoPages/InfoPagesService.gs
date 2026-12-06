@@ -1,21 +1,21 @@
 /**
- * InfoPagesService.gs — Páginas informativas del sitio (privacidad y términos), igual que en
- * Swap Store y Karpedream.
+ * InfoPagesService.gs — Páginas informativas del sitio, igual que en Swap Store y Karpedream.
+ * Por ahora una: «Políticas» (privacidad y términos).
  *
  * El texto vive en la pestaña «Páginas informativas» (una fila por bloque, con columnas en
  * inglés). Una página sin filas usa el texto de fábrica de InfoPagesDefaults.gs, así que el
  * sitio nunca muestra una página vacía.
  *
- *   ?page=privacidad  (o privacy, legal)   Aviso de privacidad
- *   ?page=terminos    (o terms)            Términos y condiciones
+ *   ?page=policy  (también politicas, privacidad, terminos, privacy, terms o legal)
  *
- * Se enlazan desde el pie del sitio y sirven en la pantalla de consentimiento de Google.
+ * El pie del sitio enlaza a <dominio>/policy: una página de Google Sites que inserta
+ * <implementación>/exec?page=policy (igual que /admin). Sirve también en la pantalla de
+ * consentimiento de Google.
  */
 
 /** Etiqueta de cada página en la hoja y su dirección en el sitio. */
 var GB_INFO_PAGES_ = [
-  { slug: 'privacy', label: 'Aviso de privacidad', param: 'privacidad' },
-  { slug: 'terms', label: 'Términos y condiciones', param: 'terminos' }
+  { slug: 'policy', label: 'Políticas' }
 ];
 var GB_INFO_HEADERS_ = ['ID', 'Página', 'Tipo', 'Orden', 'Ícono', 'Título', 'Contenido', 'Estado',
   'Título (inglés)', 'Contenido (inglés)'];
@@ -101,17 +101,15 @@ function gbInfoPagesPublic_() {
 /** La página que pide doGet, o null si ?page= no es una página informativa. */
 function gbInfoRoute_(params) {
   var page = gbInfoStr_(params && params.page).toLowerCase();
-  if (/^(privacidad|privacy|legal)$/.test(page)) return 'privacy';
-  if (/^(terminos|términos|terms)$/.test(page)) return 'terms';
-  return null;
+  return /^(policy|politicas|políticas|privacidad|privacy|terminos|términos|terms|legal)$/.test(page) ? 'policy' : null;
 }
 
-/** Dirección de una página en esta implementación ('' si no se conoce). */
+/** Dirección de una página en esta implementación ('' si no se conoce). Para el dominio: /<slug>. */
 function gbInfoUrl_(slug) {
-  var page = gbInfoPageBy_('slug', slug);
+  if (!gbInfoPageBy_('slug', slug)) return '';
   try {
     var url = String(ScriptApp.getService().getUrl() || '').replace(/\/u\/\d+/, '');
-    return url && page ? url + '?page=' + page.param : '';
+    return url ? url + '?page=' + slug : '';
   } catch (_) {
     return '';
   }
@@ -183,7 +181,6 @@ function gbInfoPage_(slug) {
   try { site = (getWebsiteData() || {}).site || {}; } catch (_) {}
   var tokens = gbInfoTokens_(site);
   var page = gbInfoPagesPublic_()[slug] || { sections: [] };
-  var other = gbInfoPageBy_('slug', slug === 'privacy' ? 'terms' : 'privacy');
 
   var render = function (en) {
     var pick = function (o, key) { return (en && o[key + 'En']) ? o[key + 'En'] : (o[key] || ''); };
@@ -197,12 +194,6 @@ function gbInfoPage_(slug) {
       var icon = /^fa-[a-z0-9-]+$/.test(s.icon || '') ? '<i class="fa-solid ' + s.icon + '" aria-hidden="true"></i>' : '';
       return '<section><h2>' + icon + gbEsc_(title) + '</h2>' + body + '</section>';
     }).join('');
-    var otherUrl = gbInfoUrl_(other.slug);
-    if (otherUrl) {
-      var otherPage = gbInfoPagesPublic_()[other.slug] || {};
-      html += '<p class="next"><a href="' + gbEsc_(otherUrl) + '" target="_self">' +
-        gbEsc_(gbInfoFill_(pick(otherPage, 'title'), tokens) || other.label) + ' →</a></p>';
-    }
     return html;
   };
 
@@ -213,7 +204,7 @@ function gbInfoPage_(slug) {
     '.info h2 i{color:var(--muted);font-size:15px;width:18px;text-align:center}' +
     '.info p,.info li{color:#d6d4cf;font-size:15px;line-height:1.6}' +
     '.info p+p,.info ul+p,.info p+ul{margin-top:10px}.info ul,.info ol{padding-left:20px;display:grid;gap:6px}' +
-    '.info a{color:var(--text)}.info .next{margin-top:32px;font-weight:700}' +
+    '.info a{color:var(--text)}' +
     'html[lang="en"] .info-es,html:not([lang="en"]) .info-en{display:none}' +
     '</style>';
   var body = '<div class="info info-es" translate="no">' + render(false) + '</div>' +

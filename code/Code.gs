@@ -151,8 +151,7 @@ function doGet(e) {
   var template = HtmlService.createTemplateFromFile('Index');
   template.siteDataJson = safeJson_(data);
   template.webAppUrl = gbWebsiteUrlFromData_(data);
-  template.privacyUrl = gbInfoUrl_('privacy');
-  template.termsUrl = gbInfoUrl_('terms');
+  template.policyUrl = gbInfoUrl_('policy');
 
   var output = template.evaluate()
     .setTitle(data.site.tituloSEO || data.site.nombre || 'Gymbars')

@@ -1,13 +1,23 @@
 <footer class="footer" id="footer">
   <div class="footer-inner">
     <ul class="footer-social" id="footerSocial"></ul>
-    <!-- Una sola línea: licencia y copyright · Privacidad · Términos · karpedream.com -->
+    <!-- Una sola línea: licencia y copyright · Políticas · karpedream.com -->
     <p class="footer-legal" id="footerLegal"></p>
   </div>
 </footer>
 
 <script>
   // ==================== FOOTER ====================
+  /**
+   * «Políticas» abre <dominio>/policy (página de Google Sites que inserta ?page=policy, igual que /admin).
+   * Sin dominio en la hoja se usa la dirección de esta implementación.
+   */
+  function getPolicyNavUrl_() {
+    var dom = String((site && site.dominio) || '').trim().replace(/\/+$/, '');
+    if (dom) return (/^https?:\/\//i.test(dom) ? dom : 'https://' + dom) + '/policy';
+    return policyUrl || '';
+  }
+
   function renderFooter() {
     const list = document.getElementById('footerSocial');
 
@@ -20,11 +30,11 @@
       '</li>'
     ).join('');
 
-    const sep = '<span class="footer-sep" aria-hidden="true">|</span>';
+    const sep = '<span class="footer-sep" aria-hidden="true">·</span>';
     const notice = [site.licencia, site.copyright].filter(Boolean).join(': ');
     const links = [];
-    if (privacyUrl) links.push('<a href="' + escapeHtml_(privacyUrl) + '" target="_blank" rel="noopener">Privacidad</a>');
-    if (termsUrl) links.push('<a href="' + escapeHtml_(termsUrl) + '" target="_blank" rel="noopener">Términos</a>');
+    const policyHref = getPolicyNavUrl_();
+    if (policyHref) links.push('<a href="' + escapeHtml_(policyHref) + '" target="_blank" rel="noopener">Políticas</a>');
     links.push('<a href="https://www.karpedream.com" target="_blank" rel="noopener">karpedream.com</a>');
     // En teléfonos el aviso queda en una línea y los enlaces debajo, sin un «·» suelto.
     document.getElementById('footerLegal').innerHTML =
