@@ -42,10 +42,30 @@
   }
 
   .footer-legal {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    row-gap: 4px;
     font-size: 12px;
     letter-spacing: 0.06em;
     color: var(--chalk-muted);
     text-align: center;
+  }
+
+  .footer-sep {
+    margin: 0 0.7em;
+    opacity: 0.6;
+  }
+
+  @media (max-width: 600px) {
+    .footer-notice {
+      flex-basis: 100%;
+    }
+
+    .footer-sep--group {
+      display: none;
+    }
   }
 
   .footer-legal:empty {

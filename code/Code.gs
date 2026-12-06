@@ -35,6 +35,7 @@ var SHEETS = {
   programDetail: 'ProgramaDetalle',
   schedule: 'Horario',
   social: 'Redes',
+  infoPages: 'Páginas informativas',
   log: 'Bitácora'
 };
 
@@ -74,6 +75,13 @@ function log_(tipoEvento, estado, jsonData) {
 // ============================================================
 
 function doGet(e) {
+  // Google devuelve aquí a la persona tras elegir su cuenta (cliente OAuth).
+  if (e && cpIsGoogleOAuthCallback_(e.parameter)) {
+    return cpGoogleAuthResultPage_(
+      cpCompleteGoogleOAuth_(e.parameter.code, e.parameter.state, e.parameter.error)
+    );
+  }
+
   // Google Sign-In callback desde la app compañera (google-auth/).
   if (e && e.parameter && e.parameter.googleAuth) {
     var googleAuthResult = cpCompleteGoogleAuth_(
@@ -86,6 +94,11 @@ function doGet(e) {
 
   // Diagnóstico: ¿funciona la cámara dentro de una página de Apps Script? (no usa datos)
   if (e && e.parameter && e.parameter.page === 'camera') return gbCameraTestPage_();
+
+  // Privacidad y términos (pie del sitio y pantalla de consentimiento de Google).
+  // El texto vive en la pestaña «Páginas informativas». Ver InfoPages/InfoPagesService.gs.
+  var infoPage = e && gbInfoRoute_(e.parameter);
+  if (infoPage) return gbInfoPage_(infoPage);
 
   // Comprobación de la instalación (la usa el despliegue): solo dice si faltan pestañas. No lee datos.
   if (e && e.parameter && e.parameter.api === 'health') return json_(gbHealth_());
@@ -114,7 +127,7 @@ function doGet(e) {
     try { siteDataAdmin = getWebsiteData(); } catch (_) {}
     adminTemplate.webAppUrl = gbWebsiteUrlFromData_(siteDataAdmin);
     adminTemplate.isWebApp = true;
-    adminTemplate.googleAuthStartUrl = GOOGLE_AUTH_START_URL;
+    adminTemplate.googleAuthStartUrl = cpGoogleAuthStartUrl_();
     // Solo en pruebas: le dice a la app de inicio de sesión que regrese a la implementación de pruebas.
     // En producción no se envía: la app ya regresa ahí por defecto (así el flujo es el de siempre).
     adminTemplate.authCallbackUrl = '';
@@ -138,6 +151,7 @@ function doGet(e) {
   var template = HtmlService.createTemplateFromFile('Index');
   template.siteDataJson = safeJson_(data);
   template.webAppUrl = gbWebsiteUrlFromData_(data);
+  template.policyUrl = gbInfoUrl_('policy');
 
   var output = template.evaluate()
     .setTitle(data.site.tituloSEO || data.site.nombre || 'Gymbars')
@@ -159,6 +173,13 @@ function doGet(e) {
  * Todo se valida en gbScanApi_ (token de dispositivo, límites de intentos).
  */
 function doPost(e) {
+  // La respuesta de Google a «Continuar con Google» llega como formulario (POST).
+  if (e && cpIsGoogleOAuthCallback_(e.parameter)) {
+    return cpGoogleAuthResultPage_(
+      cpCompleteGoogleOAuth_(e.parameter.code, e.parameter.state, e.parameter.error)
+    );
+  }
+
   var payload;
   try {
     payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
@@ -330,6 +351,7 @@ function setupSheets_() {
     { name: SHEETS.programDetail,   headers: ['Programa', 'Tipo', 'Orden', 'Texto'] },
     { name: SHEETS.schedule,        headers: ['Día', 'Turno', 'Horario', 'Color', 'Orden'] },
     { name: SHEETS.social,          headers: ['Nombre', 'Icono', 'URL', 'Orden'] },
+    { name: SHEETS.infoPages,       headers: GB_INFO_HEADERS_, seed: gbInfoDefaultRows_ },
     { name: SHEETS.log,             headers: ['Fecha', 'Tipo de evento', 'Estado', 'JSON'] }
   ];
 
@@ -344,6 +366,11 @@ function setupSheets_() {
       sheet.appendRow(spec.headers);
       sheet.getRange(1, 1, 1, spec.headers.length).setFontWeight('bold');
       sheet.setFrozenRows(1);
+      // Una pestaña nueva con texto de fábrica (p. ej. privacidad y términos) se llena para editarla ahí.
+      var rows = spec.seed ? spec.seed() : [];
+      if (rows.length) {
+        sheet.getRange(2, 1, rows.length, spec.headers.length).setNumberFormat('@').setValues(rows).setWrap(true);
+      }
     }
   });
 
