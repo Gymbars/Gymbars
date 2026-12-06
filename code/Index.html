@@ -37,6 +37,7 @@
     const schedule = siteData.schedule || [];
     const social = siteData.social || [];
     const webAppUrl = <?!= JSON.stringify(webAppUrl || '') ?>;
+    const legalUrl = <?!= JSON.stringify(typeof legalUrl !== 'undefined' ? legalUrl : '') ?>;
 
     // ============================================================
     // ===  TEMA (colores definidos en la pestaña "Sitio")  =======

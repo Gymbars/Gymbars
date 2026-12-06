@@ -132,17 +132,7 @@ function cpSafeEquals_(a, b) {
 
 function cpCompleteGoogleAuth_(payload, signature, nonce) {
   var cache = CacheService.getScriptCache();
-  function fail(message) {
-    if (nonce && /^[A-Za-z0-9-]{16,80}$/.test(nonce)) {
-      try {
-        var prev = cache.get('CP_GOOGLE_AUTH_RESULT_' + nonce);
-        if (prev && JSON.parse(prev).success) return { ok: false, success: false, error: message };
-        cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce,
-          JSON.stringify({ success: false, error: message, ts: Date.now() }), 300);
-      } catch (_) {}
-    }
-    return { ok: false, success: false, error: message };
-  }
+  function fail(message) { return cpGoogleAuthFail_(cache, nonce, message); }
 
   try {
     if (!payload || !signature || !nonce) return fail('Solicitud inválida');
@@ -163,29 +153,194 @@ function cpCompleteGoogleAuth_(payload, signature, nonce) {
     if (!expiry || Date.now() > expiry) return fail('La verificación expiró, intenta de nuevo');
 
     var usedKey = 'CP_GOOGLE_AUTH_USED_' + nonce;
-    // Phones can open this link twice (the tab reloads, or the store and the
-    // "Continuar" button both open it). The signature already proved it is the
-    // same sign-in, so repeat the first outcome instead of reporting an error.
-    var used = cache.get(usedKey);
-    if (used === 'ok') return { ok: true, success: true };
-    if (used) return { ok: false, success: false, error: 'No se pudo iniciar sesión. Vuelve a intentarlo.' };
+    var replay = cpGoogleAuthReplay_(cache, usedKey);
+    if (replay) return replay;
     cache.put(usedKey, 'started', 600);
 
-    gbPurgeSessions_();
-    var token = Utilities.getUuid();
-    var sessionExpiry = Date.now() + 7 * 24 * 60 * 60 * 1000;
-    PropertiesService.getScriptProperties().setProperty('CP_SESSION_' + token, JSON.stringify({
-      email: email,
-      expiry: sessionExpiry,
-      isGoogleAuth: true
-    }));
+    return cpGoogleAuthFinish_(cache, nonce, usedKey, email);
+  } catch (err) {
+    return fail('Error al verificar la cuenta: ' + (err && err.message ? err.message : err));
+  }
+}
 
-    cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce, JSON.stringify({
-      success: true, token: token, email: email, ts: Date.now()
-    }), 300);
-    cache.put(usedKey, 'ok', 600);
+/** Stores a failed result for the panel tab, unless a successful one is already waiting. */
+function cpGoogleAuthFail_(cache, nonce, message) {
+  if (nonce && /^[A-Za-z0-9-]{16,80}$/.test(nonce)) {
+    try {
+      var prev = cache.get('CP_GOOGLE_AUTH_RESULT_' + nonce);
+      if (prev && JSON.parse(prev).success) return { ok: false, success: false, error: message };
+      cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce,
+        JSON.stringify({ success: false, error: message, ts: Date.now() }), 300);
+    } catch (_) {}
+  }
+  return { ok: false, success: false, error: message };
+}
 
-    return { ok: true, success: true };
+/**
+ * Phones can open the sign-in callback twice (the tab reloads, or two windows
+ * open it). The second visit repeats the first outcome instead of reporting an
+ * error; if the first is still running, it waits a few seconds for it.
+ * Returns null when this is the first visit.
+ */
+function cpGoogleAuthReplay_(cache, usedKey) {
+  var used = cache.get(usedKey);
+  if (!used) return null;
+  for (var i = 0; used === 'started' && i < 16; i++) {
+    Utilities.sleep(500);
+    used = cache.get(usedKey);
+  }
+  if (used === 'ok') return { ok: true, success: true };
+  return { ok: false, success: false, error: 'No se pudo iniciar sesión. Vuelve a intentarlo.' };
+}
+
+/** Opens a panel session for the verified Google email and leaves it for the panel tab. */
+function cpGoogleAuthFinish_(cache, nonce, usedKey, email) {
+  gbPurgeSessions_();
+  var token = Utilities.getUuid();
+  var sessionExpiry = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  PropertiesService.getScriptProperties().setProperty('CP_SESSION_' + token, JSON.stringify({
+    email: email,
+    expiry: sessionExpiry,
+    isGoogleAuth: true
+  }));
+
+  cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce, JSON.stringify({
+    success: true, token: token, email: email, ts: Date.now()
+  }), 300);
+  cache.put(usedKey, 'ok', 600);
+  return { ok: true, success: true };
+}
+
+// ── Google sign-in with an OAuth client (preferred) ─────────────────────────
+//
+// When the Script Properties GOOGLE_OAUTH_CLIENT_ID and
+// GOOGLE_OAUTH_CLIENT_SECRET are set, "Continuar con Google" opens Google's own
+// account picker instead of the gymbars-auth companion. Google sends the person
+// back to this web app (doGet with ?code=&state=), and the server exchanges the
+// code for the verified email. This avoids the companion's Apps Script
+// permission page (tiny on phones) and its problems with several Google
+// accounts signed in at once. Without those properties the companion keeps
+// working as before. Setup steps: DEPLOY.md.
+
+var CP_GOOGLE_OAUTH_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+var CP_GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+var CP_GOOGLE_OAUTH_REDIRECT_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^\/?#]+|macros)\/s\/[A-Za-z0-9_-]+\/exec$/;
+
+/** The OAuth client settings, or null when sign-in with the OAuth client is not set up. */
+function cpGoogleOAuthConfig_() {
+  // Read only these three keys: the store keeps many other properties (sessions).
+  var props = null;
+  try { props = PropertiesService.getScriptProperties(); } catch (_) { }
+  function prop(key) {
+    try { return String((props && props.getProperty(key)) || '').trim(); } catch (_) { return ''; }
+  }
+  var clientId = prop('GOOGLE_OAUTH_CLIENT_ID');
+  var clientSecret = prop('GOOGLE_OAUTH_CLIENT_SECRET');
+  var redirectUri = prop('GOOGLE_OAUTH_REDIRECT_URI');
+  if (!redirectUri) {
+    try { redirectUri = String(ScriptApp.getService().getUrl() || '').replace(/\/u\/\d+/, ''); } catch (_) {}
+  }
+  if (!clientId || !clientSecret || !CP_GOOGLE_OAUTH_REDIRECT_RE.test(redirectUri)) return null;
+  return { clientId: clientId, clientSecret: clientSecret, redirectUri: redirectUri };
+}
+
+/**
+ * Address the "Continuar con Google" button opens. The page adds
+ * nonce=<random>&state=<same random> to it.
+ */
+function cpGoogleAuthStartUrl_() {
+  var cfg = cpGoogleOAuthConfig_();
+  if (!cfg) return GOOGLE_AUTH_START_URL;
+  return CP_GOOGLE_OAUTH_AUTH_URL + '?' + [
+    'client_id=' + encodeURIComponent(cfg.clientId),
+    'redirect_uri=' + encodeURIComponent(cfg.redirectUri),
+    'response_type=code',
+    'scope=' + encodeURIComponent('openid email'),
+    // Google adds `authuser` when several accounts are signed in; in the
+    // address, script.google.com tries to switch accounts and shows "No se
+    // pudo abrir el archivo". A form POST keeps the answer out of the address.
+    'response_mode=form_post',
+    'prompt=select_account'
+  ].join('&');
+}
+
+/** True when doGet received Google's answer to the sign-in request. */
+function cpIsGoogleOAuthCallback_(params) {
+  return !!(params && params.state && (params.code || params.error) && !params.googleAuth);
+}
+
+/** Reads the claims of an ID token received directly from Google's token endpoint. */
+function cpGoogleIdTokenClaims_(idToken) {
+  var parts = String(idToken || '').split('.');
+  if (parts.length !== 3) return null;
+  var body = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+  while (body.length % 4) body += '=';
+  try {
+    return JSON.parse(Utilities.newBlob(Utilities.base64Decode(body)).getDataAsString('UTF-8'));
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Finishes a sign-in that Google sent back to doGet. The ID token comes straight
+ * from Google over HTTPS in exchange for the one-time code and the client
+ * secret, so its claims can be trusted; they are still checked against this
+ * client and this sign-in's nonce. Panel access is still decided afterwards by
+ * cpVerifyAdminAccess (Usuarios sheet / editors).
+ */
+function cpCompleteGoogleOAuth_(code, state, error) {
+  var nonce = String(state || '');
+  if (!/^[A-Za-z0-9-]{16,80}$/.test(nonce)) return { ok: false, success: false, error: 'Solicitud inválida' };
+
+  var cache = CacheService.getScriptCache();
+  function fail(message) { return cpGoogleAuthFail_(cache, nonce, message); }
+
+  var usedKey = 'CP_GOOGLE_AUTH_USED_' + nonce;
+  var replay = cpGoogleAuthReplay_(cache, usedKey);
+  if (replay) return replay;
+
+  if (error) {
+    return fail(String(error) === 'access_denied'
+      ? 'Cancelaste el inicio de sesión con Google.'
+      : 'Google no pudo iniciar sesión. Inténtalo de nuevo.');
+  }
+  if (!code) return fail('Solicitud inválida');
+
+  var cfg = cpGoogleOAuthConfig_();
+  if (!cfg) return fail('El inicio de sesión con Google no está configurado.');
+
+  cache.put(usedKey, 'started', 600);
+  try {
+    var response = UrlFetchApp.fetch(CP_GOOGLE_OAUTH_TOKEN_URL, {
+      method: 'post',
+      payload: {
+        code: String(code),
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        redirect_uri: cfg.redirectUri,
+        grant_type: 'authorization_code'
+      },
+      muteHttpExceptions: true
+    });
+    if (response.getResponseCode() !== 200) {
+      return fail('Google no pudo confirmar tu cuenta. Inténtalo de nuevo.');
+    }
+
+    var claims = cpGoogleIdTokenClaims_(JSON.parse(response.getContentText()).id_token);
+    var email = claims ? String(claims.email || '').trim().toLowerCase() : '';
+    var issuerOk = claims && (claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com');
+    var audienceOk = claims && (claims.aud === cfg.clientId ||
+      (Array.isArray(claims.aud) && claims.aud.indexOf(cfg.clientId) !== -1));
+    var fresh = claims && Number(claims.exp) * 1000 > Date.now();
+    var verified = claims && (claims.email_verified === true || claims.email_verified === 'true');
+
+    if (!issuerOk || !audienceOk || !fresh || claims.nonce !== nonce) {
+      return fail('No se pudo verificar tu cuenta de Google. Inténtalo de nuevo.');
+    }
+    if (!email || !verified) return fail('Tu cuenta de Google no tiene un correo verificado.');
+
+    return cpGoogleAuthFinish_(cache, nonce, usedKey, email);
   } catch (err) {
     return fail('Error al verificar la cuenta: ' + (err && err.message ? err.message : err));
   }
@@ -274,7 +429,7 @@ function showAdminPanel(activeTab) {
   template.activeTab = activeTab || 'progreso';
   template.webAppUrl = cpSafeWebsiteUrl_();
   template.isWebApp = false;
-  template.googleAuthStartUrl = GOOGLE_AUTH_START_URL;
+  template.googleAuthStartUrl = cpGoogleAuthStartUrl_();
 
   var html = template.evaluate()
     .setWidth(1240)

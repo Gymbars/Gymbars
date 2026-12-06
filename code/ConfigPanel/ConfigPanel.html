@@ -580,14 +580,16 @@
       cpSetGateError('');
       var nonce = (window.crypto && typeof crypto.randomUUID === 'function')
         ? crypto.randomUUID().replace(/-/g, '')
-        : 'admin_' + Math.random().toString(36).substring(2) + Date.now().toString(36);
+        : 'admin' + Math.random().toString(36).substring(2) + Date.now().toString(36);
 
-      // `callback` le dice a la app de inicio de sesión a QUÉ implementación regresar (producción o
-      // pruebas); sin él siempre volvería a la de producción.
+      // El selector de cuentas de Google devuelve `state` y pone `nonce` en el token; la app
+      // compañera lee `nonce`. `callback` le dice a la app compañera a QUÉ implementación regresar
+      // (producción o pruebas); Google no lo acepta: con el cliente OAuth el servidor ya fija el regreso.
+      var viaGoogle = CP_GOOGLE_AUTH_URL.indexOf('https://accounts.google.com/') === 0;
       var authTarget = CP_GOOGLE_AUTH_URL +
         (CP_GOOGLE_AUTH_URL.indexOf('?') === -1 ? '?' : '&') +
-        'nonce=' + encodeURIComponent(nonce) +
-        (CP_AUTH_CALLBACK_URL ? '&callback=' + encodeURIComponent(CP_AUTH_CALLBACK_URL) : '');
+        'nonce=' + encodeURIComponent(nonce) + '&state=' + encodeURIComponent(nonce) +
+        (CP_AUTH_CALLBACK_URL && !viaGoogle ? '&callback=' + encodeURIComponent(CP_AUTH_CALLBACK_URL) : '');
 
       var popup = null;
       try {

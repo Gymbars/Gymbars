@@ -134,3 +134,21 @@ algo que no pasó las verificaciones.
 | «Lo que vas a desplegar no coincide con origin/…» | `git push` (o `git pull`) y vuelve a intentar |
 | Las pruebas del sitio fallan justo después de publicar | Suele ser un retraso de propagación; el comando reintenta 5 veces. Si sigue fallando en prod, vuelve solo |
 | «No se pudo crear la versión» | El código ya subió: en el editor *Implementar → Administrar implementaciones →* nueva versión |
+
+## Inicio de sesión con Google en el panel (cliente OAuth)
+
+«Continuar con Google» abre el selector de cuentas de Google. Google devuelve a la persona a la implementación
+(`/exec?code=…&state=…`) y el servidor canjea el código por el correo verificado (`cpCompleteGoogleOAuth_` en
+`code/ConfigPanel/ConfigPanelService.gs`); el acceso al panel lo sigue decidiendo `cpVerifyAdminAccess`.
+Mientras falten las propiedades de abajo, el botón sigue usando `gymbars-auth/`, así que se puede desplegar antes.
+
+1. Google Cloud Console → **APIs y servicios → Clientes → Crear cliente** → tipo **Aplicación web**.
+2. En **URI de redireccionamiento autorizados** agrega la URL `/exec` de producción y la de pruebas, tal cual
+   (sin `/u/0/` ni nada después de `/exec`). Un mismo cliente sirve para las dos.
+3. En **cada** proyecto de Apps Script (pruebas y producción) → **Configuración del proyecto → Propiedades del script**:
+   * `GOOGLE_OAUTH_CLIENT_ID`: el ID de cliente.
+   * `GOOGLE_OAUTH_CLIENT_SECRET`: el secreto del cliente (nunca lo subas al repositorio).
+   * `GOOGLE_OAUTH_REDIRECT_URI` (opcional): solo para fijar una URL `/exec` distinta de la actual.
+4. **Pantalla de consentimiento (Branding):** nombre, logo, correo de soporte y dominios autorizados.
+   Los permisos `openid` y `email` no son sensibles: no hace falta la verificación larga de Google.
+5. Prueba primero en staging y en un teléfono. Si algo falla, borra `GOOGLE_OAUTH_CLIENT_ID` y el botón vuelve a la app compañera.
