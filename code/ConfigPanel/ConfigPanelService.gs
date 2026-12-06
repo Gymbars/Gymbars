@@ -135,6 +135,8 @@ function cpCompleteGoogleAuth_(payload, signature, nonce) {
   function fail(message) {
     if (nonce && /^[A-Za-z0-9-]{16,80}$/.test(nonce)) {
       try {
+        var prev = cache.get('CP_GOOGLE_AUTH_RESULT_' + nonce);
+        if (prev && JSON.parse(prev).success) return { ok: false, success: false, error: message };
         cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce,
           JSON.stringify({ success: false, error: message, ts: Date.now() }), 300);
       } catch (_) {}
@@ -161,8 +163,13 @@ function cpCompleteGoogleAuth_(payload, signature, nonce) {
     if (!expiry || Date.now() > expiry) return fail('La verificación expiró, intenta de nuevo');
 
     var usedKey = 'CP_GOOGLE_AUTH_USED_' + nonce;
-    if (cache.get(usedKey)) return fail('Esta verificación ya fue utilizada');
-    cache.put(usedKey, '1', 600);
+    // Phones can open this link twice (the tab reloads, or the store and the
+    // "Continuar" button both open it). The signature already proved it is the
+    // same sign-in, so repeat the first outcome instead of reporting an error.
+    var used = cache.get(usedKey);
+    if (used === 'ok') return { ok: true, success: true };
+    if (used) return { ok: false, success: false, error: 'No se pudo iniciar sesión. Vuelve a intentarlo.' };
+    cache.put(usedKey, 'started', 600);
 
     gbPurgeSessions_();
     var token = Utilities.getUuid();
@@ -176,6 +183,7 @@ function cpCompleteGoogleAuth_(payload, signature, nonce) {
     cache.put('CP_GOOGLE_AUTH_RESULT_' + nonce, JSON.stringify({
       success: true, token: token, email: email, ts: Date.now()
     }), 300);
+    cache.put(usedKey, 'ok', 600);
 
     return { ok: true, success: true };
   } catch (err) {
@@ -246,7 +254,14 @@ function cpGoogleAuthResultPage_(result) {
 }
 
 function cpLogoutAdmin(token) {
-  if (token) PropertiesService.getScriptProperties().deleteProperty('CP_SESSION_' + token);
+  if (token) {
+    PropertiesService.getScriptProperties().deleteProperty('CP_SESSION_' + token);
+    try {
+      if (typeof gbSessionCacheKey_ === 'function') {
+        CacheService.getScriptCache().remove(gbSessionCacheKey_(token));
+      }
+    } catch (_) {}
+  }
   return { success: true };
 }
 
@@ -278,36 +293,59 @@ function cpSafeWebsiteUrl_() {
 // ============================================================
 
 /**
+ * Precarga todas las pestañas del sitio en GB_REQ_CACHE_.cpRows en UNA sola llamada
+ * de Sheets API v4 (en lugar de 8+ lecturas secuenciales). Si Sheets API no está
+ * disponible, no hace nada y cpRows_ cae a SpreadsheetApp.
+ */
+function cpPrefetchSiteSheets_() {
+  if (typeof GB_REQ_CACHE_ === 'undefined' || !GB_REQ_CACHE_ || typeof gbSheetsBatchRead_ !== 'function') return;
+  if (!GB_REQ_CACHE_.cpRows) GB_REQ_CACHE_.cpRows = {};
+  var names = [
+    SHEETS.site, SHEETS.images, SHEETS.carousel, SHEETS.features,
+    SHEETS.programs, SHEETS.programDetail, SHEETS.schedule, SHEETS.social
+  ].filter(function (n) { return n && !GB_REQ_CACHE_.cpRows[n]; });
+  if (!names.length) return;
+  var batch = gbSheetsBatchRead_(names, { valueRenderOption: 'FORMATTED_VALUE' });
+  if (!batch) return;
+  names.forEach(function (n) {
+    var rows = batch[n] || [];
+    GB_REQ_CACHE_.cpRows[n] = rows.length > 1 ? rows.slice(1) : [];
+  });
+}
+
+/**
  * Devuelve todo lo que el panel necesita para pintarse.
- * No usa la caché del sitio: el panel siempre trabaja con la hoja real.
+ * Se cachea por versión en CacheService y se invalida al instante en cada guardado.
  *
  * @return {Object}
  */
 function cpGetData_() {
-  var sheet = cpSpreadsheet_();
+  var compute = function () {
+    cpPrefetchSiteSheets_();
+    var sheet = cpSpreadsheet_();
 
-  var data = {
-    site: cpReadSiteRows_(),
-    siteGroups: CP_SITE_GROUPS_,
-    images: cpReadImages_(),
-    imageUsage: cpImagesUsage_(),
-    carousel: cpReadCarousel_(),
-    features: cpReadFeatures_(),
-    programs: cpReadPrograms_(),
-    schedule: cpReadSchedule_(),
-    social: cpReadSocial_(),
-    log: cpReadLog_(),
-    system: {
-      webUrl: cpSafeWebsiteUrl_(),
-      sheetUrl: sheet.getUrl(),
-      sheetName: sheet.getName(),
-      folder: cpFolderInfo_(),
-      timeZone: Session.getScriptTimeZone(),
-      tabs: cpTabStatus_()
-    }
+    return {
+      site: cpReadSiteRows_(),
+      siteGroups: CP_SITE_GROUPS_,
+      images: cpReadImages_(),
+      imageUsage: cpImagesUsage_(),
+      carousel: cpReadCarousel_(),
+      features: cpReadFeatures_(),
+      programs: cpReadPrograms_(),
+      schedule: cpReadSchedule_(),
+      social: cpReadSocial_(),
+      log: cpReadLog_(),
+      system: {
+        webUrl: cpSafeWebsiteUrl_(),
+        sheetUrl: sheet.getUrl(),
+        sheetName: sheet.getName(),
+        folder: cpFolderInfo_(),
+        timeZone: Session.getScriptTimeZone(),
+        tabs: cpTabStatus_()
+      }
+    };
   };
-
-  return data;
+  return typeof gbCachedView_ === 'function' ? gbCachedView_('cpdata', 120, compute) : compute();
 }
 
 /**
@@ -436,7 +474,11 @@ function cpReadProgramDetail_() {
 function cpReadSchedule_() {
   var groups = [];
   var byDay = {};
-  var site = readSite_();
+  var site = {};
+  cpRows_(SHEETS.site).forEach(function (row) {
+    var k = cpText_(row[0]);
+    if (k) site[k] = cpText_(row[1]);
+  });
 
   cpRows_(SHEETS.schedule).forEach(function (row) {
     var day = cpText_(row[0]);
@@ -479,8 +521,15 @@ function cpReadSocial_() {
 
 /** @return {Array<Object>} */
 function cpReadLog_() {
-  var rows = cpRows_(SHEETS.log);
-  return rows.slice(-20).reverse().map(function (row) {
+  var sheet = cpSpreadsheet_().getSheetByName(SHEETS.log);
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var startRow = Math.max(2, lastRow - 19);
+  var count = lastRow - startRow + 1;
+  var cols = Math.min(Math.max(sheet.getLastColumn(), 4), 4);
+  var rows = sheet.getRange(startRow, 1, count, cols).getDisplayValues();
+  return rows.reverse().map(function (row) {
     return {
       date: cpText_(row[0]),
       type: cpText_(row[1]),
@@ -525,7 +574,19 @@ function cpTabStatus_() {
   var system = gbSheetNames_();
   Object.keys(system).forEach(function (key) { names['gb_' + key] = system[key]; });
 
-  return Object.keys(names).map(function (key) {
+  var keys = Object.keys(names);
+  var batchCounts = typeof gbSheetsRowCounts_ === 'function'
+    ? gbSheetsRowCounts_(keys.map(function (k) { return names[k]; }))
+    : null;
+  if (batchCounts) {
+    return keys.map(function (key) {
+      var name = names[key];
+      var info = batchCounts[name] || { exists: false, rows: 0 };
+      return { key: key, name: name, exists: info.exists, rows: info.rows };
+    });
+  }
+
+  return keys.map(function (key) {
     var name = names[key];
     var tab = sheet.getSheetByName(name);
     return {
@@ -540,9 +601,16 @@ function cpTabStatus_() {
 /** @return {Object} */
 function cpFolderInfo_() {
   var id = cpFolderId_();
+  var cacheKey = 'GB_FOLDER_INFO_' + id;
+  try {
+    var cached = CacheService.getScriptCache().get(cacheKey);
+    if (cached) return JSON.parse(cached);
+  } catch (_) {}
   try {
     var folder = DriveApp.getFolderById(id);
-    return { id: id, name: folder.getName(), url: folder.getUrl() };
+    var info = { id: id, name: folder.getName(), url: folder.getUrl() };
+    try { CacheService.getScriptCache().put(cacheKey, JSON.stringify(info), 600); } catch (_) {}
+    return info;
   } catch (e) {
     return { id: id, name: '(no encontrada)', url: '' };
   }
@@ -641,9 +709,11 @@ function cpSaveImages_(rows) {
   var current = {};
   clean.forEach(function (row) { current[row[0]] = true; });
 
+  var allUsage = null;
   Object.keys(previous).forEach(function (ref) {
     if (current[ref]) return;
-    var usage = cpImagesUsage_()[ref];
+    if (!allUsage) allUsage = cpImagesUsage_();
+    var usage = allUsage[ref];
     if (usage && usage.length) {
       warnings.push('«' + ref + '» se quitó pero todavía se usa en ' + usage.join(', ') + '.');
     }
@@ -1080,15 +1150,17 @@ function cpCheckImages_() {
 // ===  Sistema  ==============================================
 // ============================================================
 
-/** Limpia la caché del sitio público. */
+/** Limpia la caché del sitio público y del panel. */
 function cpRefreshCache_() {
   refreshData_();
+  cpBustCache_();
   return cpOk_('Caché del sitio eliminada. Los cambios ya se ven al recargar.');
 }
 
 /** Crea las pestañas que falten (no borra datos). */
 function cpSetupSheets_() {
   var message = setupSheets_();
+  cpBustCache_();
   return cpOk_(message);
 }
 
@@ -1103,6 +1175,7 @@ function cpBackup_() {
     .makeCopy('Gymbars DB — respaldo ' + stamp, cpBackupFolder_());
 
   log_('backup', 'OK', copy.getName());
+  cpBustCache_();
   return {
     ok: true,
     message: 'Respaldo creado: ' + copy.getName(),
@@ -1126,15 +1199,24 @@ function cpSpreadsheet_() {
 }
 
 /**
- * Filas de datos (sin encabezado) como texto.
+ * Filas de datos (sin encabezado) como texto (memorizadas durante la ejecución actual).
  * @param {string} name
  * @return {Array<Array<string>>}
  */
 function cpRows_(name) {
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_) {
+    if (!GB_REQ_CACHE_.cpRows) GB_REQ_CACHE_.cpRows = {};
+    if (GB_REQ_CACHE_.cpRows[name]) return GB_REQ_CACHE_.cpRows[name];
+  }
   var sheet = cpSpreadsheet_().getSheetByName(name);
-  if (!sheet || sheet.getLastRow() < 2) return [];
+  if (!sheet || sheet.getLastRow() < 2) {
+    if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_) GB_REQ_CACHE_.cpRows[name] = [];
+    return [];
+  }
   var columns = Math.max(sheet.getLastColumn(), 1);
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, columns).getDisplayValues();
+  var vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, columns).getDisplayValues();
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_) GB_REQ_CACHE_.cpRows[name] = vals;
+  return vals;
 }
 
 /**
@@ -1144,6 +1226,9 @@ function cpRows_(name) {
  * @param {Array<Array>} rows
  */
 function cpWriteTable_(name, headers, rows) {
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_ && GB_REQ_CACHE_.cpRows) {
+    delete GB_REQ_CACHE_.cpRows[name];
+  }
   var sheet = cpSpreadsheet_().getSheetByName(name);
   if (!sheet) {
     sheet = cpSpreadsheet_().insertSheet(name);
@@ -1296,6 +1381,10 @@ function cpBackupFolder_() {
 
 function cpBustCache_() {
   try { CacheService.getScriptCache().remove('gymbars:data'); } catch (_) {}
+  if (typeof gbBumpDataVersion_ === 'function') gbBumpDataVersion_();
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_ && GB_REQ_CACHE_.cpRows) {
+    GB_REQ_CACHE_.cpRows = {};
+  }
 }
 
 /** @param {string} text */

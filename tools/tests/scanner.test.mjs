@@ -227,3 +227,49 @@ test('página: el lector de QR (jsQR) va incluido en la carpeta, no depende de u
   const lib = readFileSync(join(ROOT, 'checkin', 'jsQR.js'), 'utf8');
   assert.ok(lib.length > 100000 && /jsQR/.test(lib), 'jsQR.js completo');
 });
+
+// ---------------------------------------------------------------- rendimiento y animación de detección
+
+test('geometría: solo se analiza el cuadro guía del centro, reducido a ≤400 px', () => {
+  // Tablet 1024×768 con cámara 1280×720 (object-fit: cover → escala 1,0667) y cuadro guía de 460 px.
+  const g = core.scanGeometry({ videoW: 1280, videoH: 720, viewW: 1024, viewH: 768, boxPx: 460 });
+  assert.ok(Math.abs(g.scale - 768 / 720) < 1e-9);
+  assert.equal(g.side, Math.round(460 * 1.35 / g.scale));            // cuadro + margen, en píxeles del video
+  assert.equal(g.sx, Math.round((1280 - g.side) / 2));
+  assert.equal(g.sy, Math.round((720 - g.side) / 2));
+  assert.equal(g.out, 400, 'nunca más de 400 px por lado');
+  assert.ok(g.out * g.out < 640 * 360, 'menos píxeles que el cuadro completo de antes');
+});
+
+test('geometría: el recorte nunca se sale del video y un video pequeño no se agranda', () => {
+  const big = core.scanGeometry({ videoW: 640, videoH: 480, viewW: 2000, viewH: 400, boxPx: 460 });
+  assert.ok(big.side <= 480 && big.sx >= 0 && big.sy >= 0);
+  const small = core.scanGeometry({ videoW: 320, videoH: 240, viewW: 320, viewH: 240, boxPx: 150 });
+  assert.equal(small.out, small.side, 'sin agrandar');
+  for (const bad of [null, {}, { videoW: 0, videoH: 720, viewW: 1, viewH: 1, boxPx: 1 }, { videoW: 1280, videoH: 720, viewW: 0, viewH: 768, boxPx: 1 }]) {
+    assert.equal(core.scanGeometry(bad), null);
+  }
+});
+
+test('geometría: las esquinas del QR se dibujan en su lugar de la pantalla (también con la cámara en espejo)', () => {
+  const opts = { videoW: 1280, videoH: 720, viewW: 1024, viewH: 768, boxPx: 460 };
+  const g = core.scanGeometry(opts);
+  const center = core.toScreen(g, [{ x: g.out / 2, y: g.out / 2 }])[0];
+  assert.ok(Math.abs(center.x - 512) < 1 && Math.abs(center.y - 384) < 1, 'el centro del recorte es el centro de la pantalla');
+  const [tl] = core.toScreen(g, [{ x: 0, y: 0 }]);
+  const [tlMirror] = core.toScreen(core.scanGeometry({ ...opts, mirror: true }), [{ x: 0, y: 0 }]);
+  assert.ok(Math.abs(tl.x + tlMirror.x - 1024) < 1e-6, 'en espejo, x se refleja');
+  assert.equal(tl.y, tlMirror.y);
+  assert.ok(Math.abs((512 - tl.x) * 2 - 460 * 1.35) < 2, 'el recorte cubre el cuadro guía con su margen');
+  assert.deepEqual(core.toScreen(g, null), []);
+});
+
+test('página: lector nativo si existe, recorte reutilizado y respuesta inmediata al detectar un QR', () => {
+  const html = readFileSync(join(ROOT, 'checkin', 'index.html'), 'utf8');
+  for (const needle of ['BarcodeDetector', 'core.scanGeometry', 'core.toScreen', "'dontInvert'", 'id="overlay"', 'Registrando…',
+    "classList.add('locked', 'pending')", "beep('detect')", 'prefers-reduced-motion', 'id="result-bar"']) {
+    assert.ok(html.includes(needle), 'falta ' + needle);
+  }
+  assert.ok(!html.includes("inversionAttempts: 'attemptBoth'"), 'attemptBoth decodifica cada cuadro dos veces');
+  assert.match(html, /if \(canvas\.width !== geo\.out\)/, 'el lienzo solo cambia de tamaño cuando hace falta');
+});

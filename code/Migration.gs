@@ -46,7 +46,7 @@ function gbCsvToObjects_(key, text, errors) {
   }
 
   var header = grid[0].map(function (h) { return String(h).trim(); });
-  var missing = spec.headers.filter(function (h) { return header.indexOf(h) === -1; });
+  var missing = spec.headers.filter(function (h) { return header.indexOf(h) === -1 && (spec.optional || []).indexOf(h) === -1; });
   missing.forEach(function (h) { errors.push(spec.name + ': falta la columna "' + h + '".'); });
   if (missing.length) return null;
 

@@ -21,6 +21,7 @@
   var GB_READ_ACTIONS = {
     'members.search': 1, 'members.get': 1, 'messages.list': 1, 'attendance.today': 1, 'attendance.history': 1,
     'progress.overview': 1, 'automation.status': 1, 'automation.review': 1, 'devices.list': 1, 'config.get': 1,
+    'settings.overview': 1,
     'templates.list': 1, 'evaluations.catalog': 1, 'measurements.prefill': 1, 'wallet.carnet': 1,
     'rankings.attendance': 1, 'challenges.list': 1, 'challenges.get': 1, 'dropins.people': 1,
     'finances.overview': 1, 'products.list': 1
@@ -40,6 +41,22 @@
     });
   }
 
+  /**
+   * Ejecuta una mutación y una recarga en UNA sola llamada RPC (panel.exec).
+   * Evita pagar 2 viajes de red seguidos tras cada guardado.
+   */
+  function gbExec(action, args, refreshAction, refreshArgs, ok, opts) {
+    opts = opts || {};
+    cpRun('panel.exec', [action, args || [], refreshAction || '', refreshArgs || []], {
+      busy: true,
+      scope: opts.scope,
+      ok: function (pack) {
+        if (ok) ok(pack ? pack.result : null, pack ? pack.refreshed : null);
+      },
+      fail: opts.fail || function (message) { cpToast(message, 'error'); }
+    });
+  }
+
   /** Esqueleto de carga (el mismo en todas las pestañas y ventanas; sin textos). */
   function gbSkeleton(rows) {
     var out = '<div class="cp-skeleton" role="status" aria-label="Cargando">';
@@ -52,6 +69,104 @@
   // no hay una llamada al servidor por cada letra, así que la búsqueda es inmediata aunque el servidor tarde.
 
   GB.members = { items: null, total: 0, at: 0, waiting: null };
+  GB.views = {};
+
+  function gbViewGet(key, maxAgeMs) {
+    var entry = GB.views[key];
+    if (!entry && typeof cpSessionGet === 'function') {
+      var fromSess = cpSessionGet('v:' + key, maxAgeMs || 300000);
+      if (fromSess) {
+        GB.views[key] = fromSess;
+        entry = fromSess;
+      }
+    }
+    if (!entry) return null;
+    if (maxAgeMs && (Date.now() - entry.at) > maxAgeMs) return null;
+    return entry.data;
+  }
+
+  /** Devuelve el último snapshot en caché (incluso si está vencido) para pintar al instante (SWR). */
+  function gbViewStale(key, maxStaleMs) {
+    var entry = GB.views[key];
+    if (!entry && typeof cpSessionGet === 'function') {
+      entry = cpSessionGet('v:' + key, maxStaleMs || 600000);
+      if (entry) GB.views[key] = entry;
+    }
+    if (!entry) return null;
+    if (maxStaleMs && (Date.now() - entry.at) > maxStaleMs) return null;
+    return entry.data;
+  }
+
+  function gbViewSet(key, data) {
+    GB.views[key] = { data: data, at: Date.now() };
+    if (typeof cpSessionSet === 'function') cpSessionSet('v:' + key, data);
+  }
+
+  function gbInvalidateViews(keys) {
+    if (!keys) {
+      GB.views = {};
+      if (typeof cpSessionClear === 'function') cpSessionClear();
+      return;
+    }
+    keys.forEach(function (k) {
+      delete GB.views[k];
+      if (typeof cpSessionDel === 'function') cpSessionDel('v:' + k);
+    });
+  }
+
+  /** Precarga los datos que llegaron en el RPC único de arranque (cpVerifyAdminAccess). */
+  function gbPrimeBootTab(tab, data) {
+    if (!data) return;
+    if (tab === 'progreso') {
+      gbViewSet('progress', data);
+    } else if (tab === 'miembros' && data.items) {
+      GB.members.items = data.items.map(function (m) {
+        m._h = gbNorm([m.memberId, m.nombre, m.telefono, m.dpi, m.dpiMasked, m.correo].join(' '));
+        return m;
+      });
+      GB.members.total = data.totalMiembros || data.items.length;
+      GB.members.at = Date.now();
+      gbViewSet('members', { items: GB.members.items, total: GB.members.total });
+    } else if (tab === 'asistencia') {
+      gbViewSet('attendance', data);
+    } else if (tab === 'finanzas') {
+      gbViewSet('finances_boot', data);
+    } else if (tab === 'retos') {
+      gbViewSet('challenges', data);
+    } else if (tab === 'mensajes') {
+      gbViewSet('messages_boot', data);
+    } else if (tab === 'ajustes') {
+      gbViewSet('settings_boot', data);
+    }
+  }
+
+  /** Actualiza un miembro en la lista local a partir de su ficha (evita llamar a members.search tras editar). */
+  function gbPatchMemberFromFicha(d) {
+    if (!d || !d.member) return;
+    gbInvalidateViews(['progress', 'finances', 'settings', 'badge']);
+    if (!GB.members.items) {
+      GB.members.at = 0;
+      return;
+    }
+    var m = Object.assign({}, d.member);
+    m.pago = d.pago || m.pago;
+    m.ultimoPago = (d.pagos && d.pagos.length && d.pagos[0].fecha) ? d.pagos[0].fecha : (m.ultimoPago || '');
+    m._h = gbNorm([m.memberId, m.nombre, m.telefono, m.dpi, m.dpiMasked, m.correo].join(' '));
+    var idx = -1;
+    for (var i = 0; i < GB.members.items.length; i++) {
+      if (GB.members.items[i].memberId === m.memberId) { idx = i; break; }
+    }
+    if (idx !== -1) GB.members.items[idx] = m;
+    else {
+      GB.members.items.push(m);
+      GB.members.total = (GB.members.total || 0) + 1;
+    }
+    GB.members.at = Date.now();
+    gbViewSet('members', { items: GB.members.items, total: GB.members.total });
+    if (typeof gbApplyMembersFilter === 'function' && document.getElementById('gb-m-list')) {
+      gbApplyMembersFilter();
+    }
+  }
 
   /** Minúsculas y sin tildes (igual que gbSearchText_ en el servidor). */
   function gbNorm(value) {
@@ -59,19 +174,30 @@
   }
 
   /** Marca la lista como vieja para que se vuelva a pedir (tras guardar un pago, editar un miembro…). */
-  function gbInvalidateMembers() { GB.members.at = 0; }
+  function gbInvalidateMembers() {
+    GB.members.at = 0;
+    gbInvalidateViews(['members', 'progress', 'finances', 'settings', 'badge']);
+  }
 
   /**
-   * Entrega la lista de miembros a cb. Si ya hay una en memoria la entrega al instante y, si tiene más de
-   * 30 s, la refresca en segundo plano y vuelve a llamar a cb con los datos nuevos.
+   * Entrega la lista de miembros a cb. Si ya hay una en memoria o sessionStorage la entrega al instante y,
+   * si tiene más de 120 s, la refresca en segundo plano y vuelve a llamar a cb con los datos nuevos.
    */
   function gbGetMembers(cb, opts) {
     opts = opts || {};
     var cache = GB.members;
+    if (!cache.items && !opts.force) {
+      var saved = gbViewStale('members', 300000);
+      if (saved && Array.isArray(saved.items)) {
+        cache.items = saved.items;
+        cache.total = saved.total || saved.items.length;
+        cache.at = (GB.views.members && GB.views.members.at) || 0;
+      }
+    }
     var age = Date.now() - cache.at;
     if (cache.items && !opts.force) {
       cb(cache, false);
-      if (age < 30000) return;
+      if (age < 120000) return;
     }
     if (cache.waiting) { cache.waiting.push(cb); return; }
     cache.waiting = [cb];
@@ -83,6 +209,7 @@
       });
       cache.total = result.totalMiembros;
       cache.at = Date.now();
+      gbViewSet('members', { items: cache.items, total: cache.total });
       var waiting = cache.waiting; cache.waiting = null;
       waiting.forEach(function (f) { f(cache, true); });
     }, { fail: function (message) { cache.waiting = null; cpToast(message, 'error'); } });
@@ -288,6 +415,7 @@
       (opts.heads || []).forEach(function (th, i) {
         if (opts.cols[i] && opts.cols[i].sort !== false) th.setAttribute('aria-sort', st.col !== i ? 'none' : (st.dir === 1 ? 'ascending' : 'descending'));
       });
+      if (opts.onApply) opts.onApply();
     }
     apply();
   }
@@ -302,14 +430,90 @@
       id: id, rows: rows, heads: heads, search: opts.search || 'Buscar en la tabla', before: opts.before || table,
       cols: heads.map(function (th, i) {
         return {
-          label: th.textContent.trim(), sort: th.textContent.trim() ? undefined : false, filter: (opts.filters || []).indexOf(i) !== -1,
+          label: i18nSource(th).trim(), sort: i18nSource(th).trim() ? undefined : false, filter: (opts.filters || []).indexOf(i) !== -1,
           value: function (row) {
             var cell = row.children[i];
-            return cell ? (cell.querySelector('.cp-gb-chip') || cell).textContent.trim() : '';
+            return cell ? i18nSource(cell.querySelector('.cp-gb-chip') || cell).trim() : '';
           }
         };
       })
     });
+  }
+
+  GB.picks = {};      // lo seleccionado en cada lista, por id
+
+  /**
+   * Casillas para elegir varias filas y aplicarles una opción a todas.
+   * opts: { id, items, rows: [elementos, en el mismo orden], key(item), name(item), max,
+   *         options: [{ label, danger, fits(item), ask(n), run(items, listo) }] }
+   * Solo actúa sobre lo seleccionado que se ve: lo que se oculta con un filtro deja de estar seleccionado.
+   * Devuelve { paint } para volver a revisar la selección.
+   */
+  function gbPickRows(host, opts) {
+    var items = opts.items, max = opts.max || 200;
+    var keys = items.map(function (item) { return String(opts.key(item)); });
+    var picked = GB.picks[opts.id] = GB.picks[opts.id] || {};
+    var boxes = Array.prototype.slice.call(opts.rows).map(function (row, i) {
+      var wrap = document.createElement('div');
+      wrap.className = 'cp-gb-pick';
+      wrap.innerHTML = '<label><input type="checkbox" data-no-dirty aria-label="Seleccionar ' + cpEsc(opts.name(items[i])) + '"></label>';
+      row.parentNode.insertBefore(wrap, row);
+      wrap.appendChild(row);
+      var box = wrap.querySelector('input');
+      box.addEventListener('change', function () { set(i, box.checked); paint(); });
+      return box;
+    });
+    var bar = document.createElement('div');
+    bar.className = 'cp-gb-pickbar';
+    bar.innerHTML = '<label><input type="checkbox" data-no-dirty> <span role="status"></span></label>' + opts.options.map(function (o, i) {
+      return '<button type="button" class="cp-btn cp-btn--small' + (o.danger ? ' cp-btn--danger' : '') + '" data-pick-opt="' + i + '">' + cpEsc(o.label) + '</button>';
+    }).join('');
+    host.insertBefore(bar, host.firstChild);
+    var all = bar.querySelector('input'), text = bar.querySelector('span');
+
+    function set(i, on) { if (on) picked[keys[i]] = true; else delete picked[keys[i]]; }
+    function visible() { return boxes.map(function (_, i) { return i; }).filter(function (i) { return boxes[i].closest('.cp-gb-pick').style.display !== 'none'; }); }
+    function chosen() { return visible().filter(function (i) { return picked[keys[i]]; }); }
+
+    function paint() {
+      var vis = visible(), ok = {};
+      vis.forEach(function (i) { ok[keys[i]] = true; });
+      Object.keys(picked).forEach(function (k) { if (!ok[k]) delete picked[k]; });
+      boxes.forEach(function (box, i) {
+        box.checked = !!picked[keys[i]];
+        box.closest('.cp-gb-pick').classList.toggle('is-picked', box.checked);
+      });
+      var now = chosen();
+      all.checked = vis.length > 0 && now.length === vis.length;
+      all.indeterminate = now.length > 0 && now.length < vis.length;
+      text.textContent = now.length ? gbPlural(now.length, 'seleccionado', 'seleccionados') : 'Seleccionar todo';
+      bar.classList.toggle('is-on', now.length > 0);
+      Array.prototype.forEach.call(bar.querySelectorAll('[data-pick-opt]'), function (btn) {
+        var o = opts.options[Number(btn.getAttribute('data-pick-opt'))];
+        btn.hidden = !now.some(function (i) { return !o.fits || o.fits(items[i]); });
+      });
+    }
+
+    all.addEventListener('change', function () { var on = all.checked; visible().forEach(function (i) { set(i, on); }); paint(); });
+    bar.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-pick-opt]');
+      if (!btn) return;
+      var o = opts.options[Number(btn.getAttribute('data-pick-opt'))];
+      var sel = chosen().map(function (i) { return items[i]; });
+      var fit = sel.filter(function (item) { return !o.fits || o.fits(item); });
+      if (!fit.length) return;
+      if (fit.length > max) { cpToast('Selecciona como máximo ' + max + '.', 'warn'); return; }
+      var skipped = sel.length - fit.length;
+      gbConfirm(o.ask(fit.length) + (skipped ? ' ' + (skipped === 1 ? 'Se omite 1' : 'Se omiten ' + skipped) + ' porque la opción no aplica.' : ''), {
+        title: o.label, okLabel: o.label, danger: o.danger,
+        html: '<p class="cp-hint" style="margin-top:8px">' + fit.slice(0, 6).map(function (item) { return cpEsc(opts.name(item)); }).join('<br>') +
+          (fit.length > 6 ? '<br>y ' + (fit.length - 6) + ' más' : '') + '</p>'
+      }, function () {
+        o.run(fit, function () { GB.picks[opts.id] = {}; });
+      });
+    });
+    paint();
+    return { paint: paint };
   }
 
   /** Columna para gbListTools a partir de los datos con los que se pintaron las filas. */
@@ -451,6 +655,24 @@
     });
   }
 
+  /**
+   * Igual que gbConfirm, pero se usa con await y responde true o false.
+   * Google muestra esta página en un marco que ignora window.confirm() y alert().
+   */
+  function gbAsk(message, okLabel) {
+    return new Promise(function (resolve) {
+      gbModal({
+        title: 'Confirmar', size: 'sm', autofocus: false,
+        body: '<p style="font-size:13.5px;line-height:1.5;white-space:pre-line">' + cpEsc(message) + '</p>',
+        foot: [
+          { label: 'Cancelar', onClick: function (m) { m.close(); } },
+          { label: okLabel || 'Quitar', kind: 'danger', onClick: function (m) { resolve(true); m.close(); } }
+        ],
+        onClose: function () { resolve(false); }
+      });
+    });
+  }
+
   // ---------- Formularios ----------
 
   /**
@@ -535,8 +757,8 @@
         '<span class="cp-gb-chip">' + (m.canal === 'WhatsApp' ? 'WhatsApp' : 'Correo') + '</span></div>' + chip + '</div>' +
       '<div class="cp-gb-sub">' + (m.canal === 'WhatsApp' ? '+' + cpEsc(m.para) : cpEsc(m.para)) + (m.creadoEn ? ' · ' + cpEsc(gbDate(m.creadoEn.slice(0, 10))) : '') +
         (m.enviadoPor ? ' · enviado por ' + cpEsc(m.enviadoPor) : '') + '</div>' +
-      (m.asunto ? '<div class="cp-gb-sub"><b>Asunto:</b> ' + cpEsc(m.asunto) + '</div>' : '') +
-      '<div class="cp-gb-msg-text">' + cpEsc(m.texto) + '</div>' +
+      (m.asunto ? '<div class="cp-gb-sub"><b>Asunto:</b> <span translate="no">' + cpEsc(m.asunto) + '</span></div>' : '') +
+      '<div class="cp-gb-msg-text" translate="no">' + cpEsc(m.texto) + '</div>' +
       (actions ? '<div class="cp-gb-msg-actions">' + actions + '</div>' : '') +
     '</div>';
   }

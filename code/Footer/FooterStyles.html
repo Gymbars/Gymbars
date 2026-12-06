@@ -48,6 +48,20 @@
     text-align: center;
   }
 
+  .footer-legal:empty {
+    display: none;
+  }
+
+  .footer-legal a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .footer-legal a:hover {
+    color: var(--color-accent);
+  }
+
   /* Móvil: dentro del iframe de Google Sites, Safari tapa el borde inferior
      con su barra de herramientas. Este margen extra deja el footer visible. */
   @media (max-width: 860px) {

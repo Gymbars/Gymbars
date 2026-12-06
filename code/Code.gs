@@ -90,6 +90,12 @@ function doGet(e) {
   // Comprobación de la instalación (la usa el despliegue): solo dice si faltan pestañas. No lee datos.
   if (e && e.parameter && e.parameter.api === 'health') return json_(gbHealth_());
 
+  // Idiomas y textos del escáner de asistencia (solo textos de la interfaz).
+  if (e && e.parameter && e.parameter.api === 'i18n') {
+    var cfg = i18nConfig_('site');
+    return json_({ config: cfg, texts: e.parameter.lang ? getI18n('site', e.parameter.lang) : null });
+  }
+
   // Páginas que se comparten por enlace (comprobante, reporte, carnet): ver gbPublicRoute_ en Pages.gs.
   var shared = gbPublicRoute_(e);
   if (shared) return shared;
@@ -104,7 +110,9 @@ function doGet(e) {
   if (e && e.parameter && (e.parameter.page === 'admin' || e.parameter.admin !== undefined)) {
     var adminTemplate = HtmlService.createTemplateFromFile('ConfigPanel/ConfigPanel');
     adminTemplate.activeTab = e.parameter.tab || 'progreso';
-    adminTemplate.webAppUrl = getWebsiteUrl();
+    var siteDataAdmin = null;
+    try { siteDataAdmin = getWebsiteData(); } catch (_) {}
+    adminTemplate.webAppUrl = gbWebsiteUrlFromData_(siteDataAdmin);
     adminTemplate.isWebApp = true;
     adminTemplate.googleAuthStartUrl = GOOGLE_AUTH_START_URL;
     // Solo en pruebas: le dice a la app de inicio de sesión que regrese a la implementación de pruebas.
@@ -115,12 +123,9 @@ function doGet(e) {
     }
 
     var siteTitle = 'Gymbars';
-    try {
-      var d = getWebsiteData();
-      if (d && d.site && (d.site.tituloSEO || d.site.nombre)) {
-        siteTitle = d.site.tituloSEO || d.site.nombre;
-      }
-    } catch (_) {}
+    if (siteDataAdmin && siteDataAdmin.site && (siteDataAdmin.site.tituloSEO || siteDataAdmin.site.nombre)) {
+      siteTitle = siteDataAdmin.site.tituloSEO || siteDataAdmin.site.nombre;
+    }
 
     return adminTemplate.evaluate()
       .setTitle('Panel de Administración — ' + siteTitle)
@@ -132,7 +137,7 @@ function doGet(e) {
 
   var template = HtmlService.createTemplateFromFile('Index');
   template.siteDataJson = safeJson_(data);
-  template.webAppUrl = getWebsiteUrl();
+  template.webAppUrl = gbWebsiteUrlFromData_(data);
 
   var output = template.evaluate()
     .setTitle(data.site.tituloSEO || data.site.nombre || 'Gymbars')
@@ -197,11 +202,12 @@ function json_(obj) {
  * @return {string} HTML renderizado.
  */
 function include(filename, args) {
+  if (!args) {
+    return HtmlService.createHtmlOutputFromFile(filename).getContent();
+  }
   var template = HtmlService.createTemplateFromFile(filename);
-  if (args) {
-    for (var key in args) {
-      if (Object.prototype.hasOwnProperty.call(args, key)) template[key] = args[key];
-    }
+  for (var key in args) {
+    if (Object.prototype.hasOwnProperty.call(args, key)) template[key] = args[key];
   }
   return template.evaluate().getContent();
 }
@@ -212,23 +218,30 @@ function include(filename, args) {
 // ============================================================
 
 /**
- * Devuelve la hoja de cálculo del proyecto.
+ * Devuelve la hoja de cálculo del proyecto (memorizada dentro de la ejecución actual).
  * @return {GoogleAppsScript.Spreadsheet.Spreadsheet}
  */
 function ss_() {
-  if (SPREADSHEET_ID) return SpreadsheetApp.openById(SPREADSHEET_ID);
-  return SpreadsheetApp.getActiveSpreadsheet();
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_ && GB_REQ_CACHE_.ss) {
+    return GB_REQ_CACHE_.ss;
+  }
+  var sheet = SPREADSHEET_ID ? SpreadsheetApp.openById(SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+  if (typeof GB_REQ_CACHE_ !== 'undefined' && GB_REQ_CACHE_) {
+    GB_REQ_CACHE_.ss = sheet;
+  }
+  return sheet;
 }
 
 /**
- * URL pública del Web App (para compartir o poner en el dominio propio).
+ * Resuelve la URL pública a partir de un objeto de datos del sitio ya leído,
+ * evitando llamar getWebsiteData() dos veces en doGet.
+ * @param {Object} [data]
  * @return {string}
  */
-function getWebsiteUrl() {
+function gbWebsiteUrlFromData_(data) {
   try {
-    var d = getWebsiteData();
-    if (d && d.site && d.site.dominio) {
-      return String(d.site.dominio).trim().replace(/\/+$/, '');
+    if (data && data.site && data.site.dominio) {
+      return String(data.site.dominio).trim().replace(/\/+$/, '');
     }
   } catch (_) {}
   try {
@@ -240,6 +253,16 @@ function getWebsiteUrl() {
     if (url) return url.replace(/\/u\/\d+/, '');
   } catch (_) {}
   return 'https://gymbarsgt.com';
+}
+
+/**
+ * URL pública del Web App (para compartir o poner en el dominio propio).
+ * @return {string}
+ */
+function getWebsiteUrl() {
+  var d = null;
+  try { d = getWebsiteData(); } catch (_) {}
+  return gbWebsiteUrlFromData_(d);
 }
 
 /**

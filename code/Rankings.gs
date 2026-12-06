@@ -151,6 +151,18 @@ function gbScoresByChallenge_() {
 
 /** Lista de retos con su top 3 (los activos primero). */
 function gbChallengesList_() {
+  var compute = function () {
+    if (typeof gbPrefetchTables_ === 'function') {
+      gbPrefetchTables_(['challenges', 'scores', 'members']);
+    }
+    return gbChallengesListCompute_();
+  };
+  return typeof gbCachedView_ === 'function'
+    ? gbCachedView_('chal:' + gbToday_(), 120, compute)
+    : compute();
+}
+
+function gbChallengesListCompute_() {
   var names = gbMemberNames_();
   var byChallenge = gbScoresByChallenge_();
   var items = gbList_('challenges').map(function (c) {

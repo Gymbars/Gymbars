@@ -19,24 +19,43 @@ import { join } from 'node:path';
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/**
+ * Arranca Chrome y espera la dirección de DevTools. En CI el primer arranque puede tardar (perfil nuevo, máquina
+ * compartida): se espera hasta 60 s y se reintenta una vez. Si falla, el error incluye lo último que escribió Chrome.
+ */
+async function startChrome(flags, attempts = 2) {
+  for (let attempt = 1; ; attempt++) {
+    const profile = mkdtempSync(join(tmpdir(), 'gb-chrome-'));
+    const proc = spawn(CHROME, [...flags, `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let buffer = '';
+    try {
+      const wsUrl = await new Promise((resolve, reject) => {
+        const fail = why => reject(new Error(`${why} (${CHROME}, intento ${attempt}/${attempts})` + (buffer.trim() ? '\n--- Chrome dijo:\n' + buffer.trim().split('\n').slice(-15).join('\n') : '')));
+        const timer = setTimeout(() => fail('Chrome no inició en 60 s'), 60000);
+        proc.stderr.on('data', chunk => {
+          buffer += chunk;
+          const m = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+          if (m) { clearTimeout(timer); resolve(m[1]); }
+        });
+        proc.on('error', err => { clearTimeout(timer); fail('No se pudo ejecutar Chrome: ' + err.message); });
+        proc.on('exit', code => { clearTimeout(timer); fail('Chrome se cerró al iniciar (código ' + code + ')'); });
+      });
+      return { proc, profile, wsUrl };
+    } catch (err) {
+      try { proc.kill('SIGKILL'); } catch (_) {}
+      try { rmSync(profile, { recursive: true, force: true }); } catch (_) {}
+      if (attempt >= attempts) throw err;
+      console.warn('⚠ ' + err.message.split('\n')[0] + ' — reintentando');
+    }
+  }
+}
+
 export async function launchChrome({ width = 1360, height = 900, mobile = false, args = [] } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), 'gb-chrome-'));
-  const proc = spawn(CHROME, [
+  const { proc, profile, wsUrl } = await startChrome([
     '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
     ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${width},${height}`, ...args, 'about:blank'
-  ], { stdio: ['ignore', 'ignore', 'pipe'] });
-
-  const wsUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Chrome no inició')), 15000);
-    let buffer = '';
-    proc.stderr.on('data', chunk => {
-      buffer += chunk;
-      const m = buffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) { clearTimeout(timer); resolve(m[1]); }
-    });
-    proc.on('exit', () => reject(new Error('Chrome se cerró')));
-  });
+    '--remote-debugging-port=0', `--window-size=${width},${height}`, ...args
+  ]);
 
   const port = new URL(wsUrl).port;
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();

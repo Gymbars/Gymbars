@@ -98,7 +98,7 @@ function gbUsuarios_() {
 
 /**
  * Rol de un correo ('Admin', 'Coach' o '' si no tiene acceso).
- * Resultado en caché 60 s para no consultar permisos de Drive en cada llamada.
+ * Resultado en caché 5 min para no consultar permisos de Drive en cada llamada.
  */
 function gbResolveRole_(email) {
   email = gbNormEmail_(email);
@@ -111,7 +111,7 @@ function gbResolveRole_(email) {
   if (cached !== null) return cached === '-' ? '' : cached;
 
   var role = gbResolveRoleUncached_(email);
-  cache.put(key, role || '-', 60);
+  cache.put(key, role || '-', 300);
   return role;
 }
 
@@ -151,6 +151,12 @@ function gbResolveRoleUncached_(email) {
 // ===  Sesión  ===============================================
 // ============================================================
 
+/** Clave corta en CacheService para una sesión (evita leer PropertiesService en cada gbApi). */
+function gbSessionCacheKey_(token) {
+  return 'GB_SESS_' + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(token))).substring(0, 24);
+}
+
 /**
  * Valida al usuario de la llamada actual.
  *
@@ -177,20 +183,43 @@ function gbAuth_(token) {
     return { ok: false, needLogin: true, error: 'Sesión no válida. Inicia sesión con Google.' };
   }
 
-  var props = PropertiesService.getScriptProperties();
-  var raw = props.getProperty(GB_SESSION_PREFIX + token);
+  var cache = null;
+  var cacheKey = '';
+  var raw = null;
+  var fromCache = false;
+  try {
+    cache = CacheService.getScriptCache();
+    cacheKey = gbSessionCacheKey_(token);
+    raw = cache.get(cacheKey);
+    if (raw) fromCache = true;
+  } catch (_) {}
+
+  var props = null;
   if (!raw) {
-    return { ok: false, needLogin: true, error: 'Sesión expirada o no válida. Inicia sesión con Google.' };
+    props = PropertiesService.getScriptProperties();
+    raw = props.getProperty(GB_SESSION_PREFIX + token);
+    if (!raw) {
+      return { ok: false, needLogin: true, error: 'Sesión expirada o no válida. Inicia sesión con Google.' };
+    }
   }
 
   var session;
   try { session = JSON.parse(raw); } catch (_) {
+    if (fromCache && cache && cacheKey) { try { cache.remove(cacheKey); } catch (__) {} }
     return { ok: false, needLogin: true, error: 'Error al validar la sesión.' };
   }
 
   if (!session || Date.now() > Number(session.expiry)) {
-    props.deleteProperty(GB_SESSION_PREFIX + token);
+    (props || PropertiesService.getScriptProperties()).deleteProperty(GB_SESSION_PREFIX + token);
+    if (cache && cacheKey) { try { cache.remove(cacheKey); } catch (_) {} }
     return { ok: false, needLogin: true, error: 'Sesión expirada.' };
+  }
+
+  if (!fromCache && cache && cacheKey) {
+    try {
+      var ttl = Math.min(300, Math.max(10, Math.floor((Number(session.expiry) - Date.now()) / 1000)));
+      cache.put(cacheKey, raw, ttl);
+    } catch (_) {}
   }
 
   var email = gbNormEmail_(session.email);
@@ -229,19 +258,74 @@ function gbPurgeSessions_() {
 /**
  * Usada por el panel al abrirse para saber si hay acceso (no revela datos).
  * Devuelve el mismo formato que antes y agrega el rol.
+ * Si se pasa `opts.bootTab` (solo desde ConfigPanel.html) y la sesión es válida,
+ * devuelve también los datos iniciales de esa pestaña en la MISMA llamada RPC.
  *
  * @param {string} [token]
+ * @param {{bootTab?:string}} [opts]
  * @return {Object}
  */
-function cpVerifyAdminAccess(token) {
-  var a = gbAuth_(token);
-  if (a.ok) {
-    return { success: true, authorized: true, email: a.email, role: a.role, method: a.method, entorno: gbEnvironment_(), adminUrl: gbAdminUrl_() };
+function cpVerifyAdminAccess(token, opts) {
+  var runner = function () {
+    var a = gbAuth_(token);
+    if (a.ok) {
+      var res = { success: true, authorized: true, email: a.email, role: a.role, method: a.method, entorno: gbEnvironment_(), adminUrl: gbAdminUrl_() };
+      if (opts && typeof opts === 'object' && opts.bootTab) {
+        res.boot = gbBuildBootPayload_(a, String(opts.bootTab));
+      }
+      return res;
+    }
+    if (a.unauthorized) {
+      return { success: true, authorized: false, unauthorized: true, email: a.email, error: a.error };
+    }
+    return { success: true, authorized: false, needLogin: true, error: a.error };
+  };
+  return typeof gbWithRequestCache_ === 'function' ? gbWithRequestCache_(runner) : runner();
+}
+
+/** Construye los datos iniciales del panel dentro del mismo RPC de verificación de acceso. */
+function gbBuildBootPayload_(auth, requestedTab) {
+  var siteTabs = { sitio: 1, imagenes: 1, carrusel: 1, caracteristicas: 1, programas: 1, horario: 1, redes: 1, sistema: 1 };
+  var adminTabs = { finanzas: 1, ajustes: 1 };
+  var tab = requestedTab || 'progreso';
+  var isAdmin = auth.role === GB_ROLES.ADMIN;
+  if (!isAdmin && (siteTabs[tab] || adminTabs[tab])) tab = 'progreso';
+
+  var prevCtx = GB_CTX_;
+  GB_CTX_ = { email: auth.email, role: auth.role, method: auth.method };
+  try {
+    var out = { tab: tab };
+    if (siteTabs[tab] && isAdmin && typeof cpGetData_ === 'function') {
+      out.siteData = cpGetData_();
+      return out;
+    }
+    if (tab === 'progreso' && typeof gbProgressOverview_ === 'function') {
+      out.data = gbProgressOverview_();
+    } else if (tab === 'miembros' && typeof gbMembersSearch_ === 'function') {
+      out.data = gbMembersSearch_('', {});
+    } else if (tab === 'asistencia' && typeof gbAttendanceToday_ === 'function') {
+      out.data = gbAttendanceToday_();
+    } else if (tab === 'finanzas' && isAdmin && typeof gbFinancesOverview_ === 'function') {
+      out.data = gbFinancesOverview_({ periodo: 'mes' });
+    } else if (tab === 'retos' && typeof gbChallengesList_ === 'function') {
+      out.data = gbChallengesList_();
+    } else if (tab === 'mensajes' && typeof gbMessagesList_ === 'function') {
+      out.data = gbMessagesList_({ estado: 'Pendiente' });
+    } else if (tab === 'ajustes' && isAdmin && typeof gbSettingsOverview_ === 'function') {
+      out.data = gbSettingsOverview_();
+    }
+    if (tab !== 'mensajes' && typeof gbMessagesList_ === 'function') {
+      try {
+        var cnt = gbMessagesList_({ estado: 'Pendiente', countsOnly: true });
+        if (cnt && cnt.counts) out.pendingCounts = cnt.counts;
+      } catch (_) {}
+    }
+    return out;
+  } catch (_) {
+    return null;
+  } finally {
+    GB_CTX_ = prevCtx;
   }
-  if (a.unauthorized) {
-    return { success: true, authorized: false, unauthorized: true, email: a.email, error: a.error };
-  }
-  return { success: true, authorized: false, needLogin: true, error: a.error };
 }
 
 /**

@@ -224,6 +224,7 @@ function gbQueueMessage_(req) {
     var warnings = [];
     var out = { ok: true, whatsapp: null, email: null, existing: 0, warnings: warnings };
     var names = {}; names[member.MemberID] = gbFullName_(member);
+    if (context.vars.mes) context.vars.mes = String(context.vars.mes).replace(/^\S+/, function (m) { return i18nText_(member.Idioma, m); });
 
     ['WhatsApp', 'Email'].forEach(function (channel) {
       var to = '';
@@ -236,6 +237,9 @@ function gbQueueMessage_(req) {
       }
 
       var template = gbTemplateFor_(req.type, channel);
+      if (template) {
+        template = { asunto: i18nText_(member.Idioma, template.asunto), texto: i18nText_(member.Idioma, template.texto) };
+      }
       if (!template) { if (channel === 'WhatsApp') warnings.push('No hay plantilla para ' + req.type + '.'); return; }
       if ((req.type === 'medidas' || req.type === 'evaluacion' || req.type === 'boleta' || req.type === 'carnet') && !context.link) {
         warnings.push('Falta la URL pública del sitio para armar el enlace (Script Properties: GB_REPORT_BASE_URL).');
@@ -288,14 +292,34 @@ function gbMessageQueueApi_(req) {
  */
 function gbMessagesList_(filters) {
   filters = filters || {};
+  if (filters.countsOnly && typeof gbCachedView_ === 'function') {
+    var est = filters.estado === undefined ? 'Pendiente' : filters.estado;
+    return gbCachedView_('msgcnt:' + est, 90, function () {
+      return gbMessagesListCompute_(filters);
+    });
+  }
+  if (typeof gbPrefetchTables_ === 'function') {
+    gbPrefetchTables_(filters.countsOnly ? ['messages'] : ['messages', 'members']);
+  }
+  return gbMessagesListCompute_(filters);
+}
+
+function gbMessagesListCompute_(filters) {
+  filters = filters || {};
   var estado = filters.estado === undefined ? 'Pendiente' : filters.estado;
   var words = gbSearchText_(filters.query).split(/\s+/).filter(Boolean);
-  var names = {};
-  gbList_('members').forEach(function (m) { names[m.MemberID] = gbFullName_(m); });
 
   var all = gbList_('messages');
   var counts = { Pendiente: 0, Enviado: 0, Descartado: 0, Error: 0 };
   all.forEach(function (m) { if (counts[m.Estado] !== undefined) counts[m.Estado]++; });
+
+  // Para el contador del menú (countsOnly), no hace falta leer la pestaña Miembros.
+  if (filters.countsOnly) {
+    return { items: [], total: counts[estado] || 0, counts: counts };
+  }
+
+  var names = {};
+  gbList_('members').forEach(function (m) { names[m.MemberID] = gbFullName_(m); });
 
   var rows = all.filter(function (m) {
     if ((estado && m.Estado !== estado) || (filters.tipo && m.Tipo !== filters.tipo) ||
@@ -323,6 +347,31 @@ function gbMessageMarkSent_(mensajeId) {
   var updated = gbUpdate_('messages', msg.MensajeID,
     { Estado: 'Enviado', EnviadoPor: gbCtx_().email, EnviadoEn: new Date() });
   return { ok: true, mensaje: gbMessageView_(updated) };
+}
+
+/**
+ * Marca como enviados o descarta varios mensajes a la vez. Solo cambia los que siguen abiertos
+ * (Pendiente o Error); «Enviado» es solo para WhatsApp, porque los correos salen solos.
+ */
+function gbMessagesBulkStatus_(ids, estado) {
+  if (['Enviado', 'Descartado'].indexOf(estado) === -1) throw new Error('Estado no válido.');
+  if (!Array.isArray(ids) || !ids.length) throw new Error('No hay mensajes seleccionados.');
+  if (ids.length > 200) throw new Error('Demasiados mensajes a la vez.');
+  return gbWithLock_(function () {
+    var wanted = {};
+    ids.forEach(function (id) { wanted[String(id)] = true; });
+    var open = gbList_('messages', function (m) {
+      return wanted[String(m.MensajeID)] && (m.Estado === 'Pendiente' || m.Estado === 'Error') && (estado !== 'Enviado' || m.Canal === 'WhatsApp');
+    }).map(function (m) { return m.MensajeID; });
+    if (!open.length) return { ok: true, cambiados: 0 };
+    if (estado === 'Enviado') {
+      gbBatchUpdateField_('messages', open, 'EnviadoPor', gbCtx_().email);
+      gbBatchUpdateField_('messages', open, 'EnviadoEn', new Date());
+    }
+    var changed = gbBatchUpdateField_('messages', open, 'Estado', estado);
+    log_('mensajes', 'OK', { estadoMasivo: estado, cambiados: changed, por: gbCtx_().email });
+    return { ok: true, cambiados: changed };
+  });
 }
 
 function gbMessageDiscard_(mensajeId) {
@@ -423,6 +472,7 @@ function gbTemplateSave_(input) {
     var width = Math.max(sheet.getLastColumn(), spec.headers.length);
     sheet.getRange(row, 1, 1, width).setValues([gbRowArray_(spec, map, width,
       { Tipo: type, Canal: channel, Asunto: String(input.asunto || '').trim(), Texto: text })]);
+    if (typeof gbInvalidateTableLists_ === 'function') gbInvalidateTableLists_('templates');
     return { ok: true, tipo: type, canal: channel };
   });
 }

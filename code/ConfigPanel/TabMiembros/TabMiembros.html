@@ -120,6 +120,24 @@
     }).join('') + '</div>' +
     (result.items.length > shown.length
       ? '<p class="cp-hint" style="margin-top:8px">Mostrando ' + shown.length + ' de ' + result.items.length + '. Escribe más para afinar la búsqueda.</p>' : '');
+    if (gbIsAdmin()) gbPickRows(list, {
+      id: 'miembros', items: shown, rows: list.querySelectorAll('.cp-gb-row'),
+      key: function (m) { return m.memberId; }, name: function (m) { return m.nombre; },
+      options: [['Activo', 'Activar'], ['Inactivo', 'Marcar inactivos'], ['Suspendido', 'Suspender']].map(function (o) {
+        return {
+          label: o[1], fits: function (m) { return m.estado !== o[0]; },
+          ask: function (n) { return '¿Cambiar a «' + o[0] + '» ' + gbPlural(n, 'miembro', 'miembros') + '? Su historial se conserva.'; },
+          run: function (items, listo) {
+            gbCall('members.bulkStatus', [items.map(function (m) { return m.memberId; }), o[0]], function (r) {
+              listo();
+              cpToast(gbPlural(r.cambiados, 'miembro actualizado', 'miembros actualizados') + '.', 'ok');
+              gbInvalidateViews();
+              gbMembersSearch();
+            });
+          }
+        };
+      })
+    });
   }
 
   gbBindSearchBox('gb-m-q',
@@ -317,26 +335,54 @@
     else if (act === 'voucher') gbQueueMessage({ type: 'boleta', memberId: m.memberId, paymentId: id, force: true }, 'Boleta de pago');
     else if (act === 'void') {
       gbConfirm('¿Anular este pago? Se borra del historial y cambia la fecha de próximo pago.', { title: 'Anular pago', danger: true, okLabel: 'Anular' }, function () {
-        gbCall('payments.void', [id], function () { cpToast('Pago anulado.', 'ok'); gbAfterChange(); });
+        gbExec('payments.void', [id], 'members.get', [m.memberId], function (_, ficha) {
+          cpToast('Pago anulado.', 'ok');
+          gbApplyFichaRefresh(ficha);
+        });
       });
     } else if (act === 'rm-measure') {
       gbConfirm('¿Quitar este registro de medidas?', { title: 'Quitar medidas', danger: true, okLabel: 'Quitar' }, function () {
-        gbCall('measurements.remove', [id], function () { cpToast('Registro quitado.', 'ok'); gbAfterChange(); });
+        gbExec('measurements.remove', [id], 'members.get', [m.memberId], function (_, ficha) {
+          cpToast('Registro quitado.', 'ok');
+          gbApplyFichaRefresh(ficha);
+        });
       });
     } else if (act === 'rm-eval') {
       gbConfirm('¿Quitar esta evaluación?', { title: 'Quitar evaluación', danger: true, okLabel: 'Quitar' }, function () {
-        gbCall('evaluations.remove', [id], function () { cpToast('Evaluación quitada.', 'ok'); gbAfterChange(); });
+        gbExec('evaluations.remove', [id], 'members.get', [m.memberId], function (_, ficha) {
+          cpToast('Evaluación quitada.', 'ok');
+          gbApplyFichaRefresh(ficha);
+        });
       });
     } else if (act === 'status') {
       var to = btn.getAttribute('data-to');
-      gbCall('members.setStatus', [m.memberId, to], function () { cpToast('Estado: ' + to + '.', 'ok'); gbAfterChange(); });
+      gbExec('members.setStatus', [m.memberId, to], 'members.get', [m.memberId], function (_, ficha) {
+        cpToast('Estado: ' + to + '.', 'ok');
+        gbApplyFichaRefresh(ficha);
+      });
     } else if (act === 'delete') gbDeleteMember(m);
   }
 
-  /** Refresca la ficha abierta y la lista detrás de ella. */
+  /** Aplica la ficha recién devuelta por panel.exec y actualiza la fila en la lista local sin otro viaje. */
+  function gbApplyFichaRefresh(ficha) {
+    if (ficha) {
+      if (GBM.open && GBM.open.memberId === ficha.member.memberId) {
+        GBM.open.data = ficha;
+        gbRenderFicha(ficha);
+      }
+      gbPatchMemberFromFicha(ficha);
+      return;
+    }
+    gbAfterChange();
+  }
+
+  /** Refresca la ficha abierta y actualiza la fila en la lista local. */
   function gbAfterChange() {
-    gbReloadFicha();
-    gbMembersSearch();
+    if (GBM.open) {
+      gbReloadFicha(function (d) { gbPatchMemberFromFicha(d); });
+    } else {
+      gbMembersSearch();
+    }
   }
 
   // ---------- Enviar mensaje ----------
@@ -374,13 +420,14 @@
   // ---------- Visita manual ----------
 
   function gbRegisterVisit(m, force) {
-    gbCall('attendance.manual', [m.memberId, !!force], function (r) {
+    gbExec('attendance.manual', [m.memberId, !!force], 'members.get', [m.memberId], function (r, ficha) {
       if (r.status === 'duplicado') {
         gbConfirm(m.nombre + ' ya tiene una visita registrada hoy a las ' + r.hora + '. ¿Registrar otra?', { title: 'Visita repetida', okLabel: 'Registrar otra' }, function () { gbRegisterVisit(m, true); });
         return;
       }
       cpToast('Visita registrada a las ' + r.hora + '.', 'ok');
-      gbReloadFicha();
+      gbInvalidateViews(['attendance', 'progress']);
+      gbApplyFichaRefresh(ficha);
     });
   }
 
@@ -405,6 +452,7 @@
       gbField({ name: 'fechaNacimiento', label: 'Fecha de nacimiento', type: 'date', value: m.fechaNacimiento }) +
       gbField({ name: 'telefono', label: 'Teléfono', type: 'tel', value: m.telefono, attrs: 'inputmode="numeric" maxlength="8" autocomplete="off"', hint: '8 dígitos. Se usa para WhatsApp.' }) +
       gbField({ name: 'correo', label: 'Correo (opcional)', type: 'email', value: m.correo, hint: 'Si lo tiene, también recibe los mensajes por correo.' }) +
+      ((window.I18N_CFG || { langs: [] }).langs.length < 2 ? '' : gbField({ name: 'idioma', label: 'Idioma de sus mensajes', type: 'select', value: m.idioma || '', options: [['', 'Predeterminado']].concat(I18N_CFG.langs.map(function (l) { return [l.code, l.name]; })) })) +
       gbField({ name: 'genero', label: 'Género', type: 'select', value: m.genero, options: [['', 'Selecciona…'], ['Masculino', 'Masculino'], ['Femenino', 'Femenino']] }) +
       gbField({ name: 'mensualidad', label: 'Mensualidad (Q)', type: 'number', value: m.mensualidad, attrs: 'list="gb-fees" min="1" step="1" inputmode="numeric"' }) +
       gbField({ name: 'diaPago', label: 'Día de pago del mes', type: 'number', value: m.diaPago, attrs: 'min="1" max="31" step="1" inputmode="numeric"', hint: 'Cada mes vence este día.' }) +
@@ -421,15 +469,27 @@
           delete data.dpiVista;
           if (!isNew) data.memberId = member.memberId;
           h.busy(true);
-          gbCall('members.save', [data], function (r) {
+          var refreshId = !isNew ? member.memberId : '';
+          var doneSave = function (r, ficha) {
             h.busy(false);
             if (!r.ok) { gbSetErrors(h.body, r.errors); cpToast(r.message || 'Revisa los campos marcados.', 'warn'); return; }
             h.close();
             cpToast(r.created ? 'Miembro registrado.' : 'Cambios guardados.', 'ok');
-            gbMembersSearch();
+            if (ficha) {
+              gbApplyFichaRefresh(ficha);
+            } else {
+              gbMembersSearch();
+            }
             if (opts.onSaved) opts.onSaved(r.member);
-            if (r.created) gbOpenMember(r.member.memberId, r.member.nombre); else if (GBM.open) gbReloadFicha();
-          }, { fail: function (msg) { h.busy(false); cpToast(msg, 'error'); } });
+            if (r.created) gbOpenMember(r.member.memberId, r.member.nombre);
+          };
+          if (refreshId) {
+            gbExec('members.save', [data], 'members.get', [refreshId], doneSave,
+              { fail: function (msg) { h.busy(false); cpToast(msg, 'error'); } });
+          } else {
+            gbCall('members.save', [data], function (r) { doneSave(r, null); },
+              { fail: function (msg) { h.busy(false); cpToast(msg, 'error'); } });
+          }
         } }
       ]
     });
@@ -444,18 +504,27 @@
           gbConfirm('Tiene historial: ' + c.pagos + ' pagos, ' + c.medidas + ' medidas, ' + c.evaluaciones + ' evaluaciones, ' + c.asistencia +
             ' asistencias, ' + c.mensajes + ' mensajes y ' + (c.retos || 0) + ' puntajes de retos. ¿Borrar al miembro Y todo su historial? No se puede deshacer.',
             { title: 'Borrar también el historial', danger: true, okLabel: 'Borrar todo' }, function () {
-            gbCall('members.delete', [m.memberId, true], function () { gbAfterDelete(); });
+            gbCall('members.delete', [m.memberId, true], function () { gbAfterDelete(m.memberId); });
           });
           return;
         }
-        gbAfterDelete();
+        gbAfterDelete(m.memberId);
       });
     });
   }
 
-  function gbAfterDelete() {
+  function gbAfterDelete(memberId) {
     cpToast('Miembro eliminado.', 'ok');
     if (GBM.open) GBM.open.modal.close();
+    if (memberId && GB.members.items) {
+      GB.members.items = GB.members.items.filter(function (x) { return x.memberId !== memberId; });
+      GB.members.total = Math.max(0, (GB.members.total || 1) - 1);
+      GB.members.at = Date.now();
+      gbViewSet('members', { items: GB.members.items, total: GB.members.total });
+      gbInvalidateViews(['progress', 'finances', 'settings', 'badge']);
+      gbApplyMembersFilter();
+      return;
+    }
     gbMembersSearch();
   }
 
@@ -490,7 +559,7 @@
     var data = gbFormData(h.body);
     var amount = data.montoSel === 'otro' ? data.monto : data.montoSel;
     h.busy(true);
-    gbCall('payments.register', [{ memberId: m.memberId, fecha: data.fecha, monto: amount, nota: data.nota, force: !!force }], function (r) {
+    gbExec('payments.register', [{ memberId: m.memberId, fecha: data.fecha, monto: amount, nota: data.nota, force: !!force }], 'members.get', [m.memberId], function (r, ficha) {
       h.busy(false);
       if (r.duplicate) {
         gbConfirm(r.message + ' ¿Registrar otro igual?', { title: 'Pago repetido', okLabel: 'Registrar otro' }, function () { gbSubmitPayment(h, m, true); });
@@ -498,7 +567,7 @@
       }
       if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message || 'No se pudo registrar el pago.', 'warn'); return; }
       h.close();
-      gbAfterChange();
+      gbApplyFichaRefresh(ficha);
       var info = '<div class="cp-gb-note is-ok" style="background:#E8F5EE;border-color:#BFE0CE;color:var(--cp-ok)">Pago de ' + gbMoney(r.payment.monto) + ' registrado. ' +
         'Próximo pago: <b>' + gbDate(r.pago.nextDue) + '</b>.' + (r.reactivated ? ' El miembro volvió a estar activo.' : '') + '</div>';
       gbShowQueued(r.mensaje, 'Pago registrado', info);
@@ -514,14 +583,14 @@
   ];
 
   function gbMeasureForm(m) {
-    gbCall('measurements.prefill', [m.memberId], function (r) {
-      var last = r.ultima || {};
+    function openWith(ultima) {
+      var last = ultima || {};
       var body = '<div class="cp-gb-form">' +
         gbField({ name: 'fecha', label: 'Fecha', type: 'date', value: gbToday(), wide: true }) +
         GB_MEASURES.map(function (f) {
           return gbField({ name: f[0], label: f[1], value: last[f[0]] === undefined ? '' : last[f[0]], attrs: 'inputmode="decimal" autocomplete="off"' });
         }).join('') + '</div>' +
-        '<p class="cp-hint" style="margin-top:12px">' + (r.ultima ? 'Se precargaron las medidas del ' + gbDate(last.fecha) + ' para que solo cambies lo que varió.' : 'Primer registro de medidas de este miembro.') + '</p>';
+        '<p class="cp-hint" style="margin-top:12px">' + (ultima ? 'Se precargaron las medidas del ' + gbDate(last.fecha) + ' para que solo cambies lo que varió.' : 'Primer registro de medidas de este miembro.') + '</p>';
 
       gbModal({
         title: 'Registrar medidas · ' + m.nombre, body: body,
@@ -530,10 +599,10 @@
           { label: 'Guardar medidas', kind: 'primary', onClick: function (h) {
             var data = gbFormData(h.body); data.memberId = m.memberId;
             h.busy(true);
-            gbCall('measurements.register', [data], function (res) {
+            gbExec('measurements.register', [data], 'members.get', [m.memberId], function (res, ficha) {
               h.busy(false);
               if (!res.ok) { gbSetErrors(h.body, res.errors || {}); cpToast(res.message || 'Revisa los campos marcados.', 'warn'); return; }
-              h.close(); gbAfterChange(); cpToast('Medidas guardadas.', 'ok');
+              h.close(); gbApplyFichaRefresh(ficha); cpToast('Medidas guardadas.', 'ok');
               gbConfirm('Medidas registradas. ¿Preparar el reporte para enviárselo por WhatsApp?', { title: 'Medidas guardadas', okLabel: 'Preparar reporte' }, function () {
                 gbQueueMessage({ type: 'medidas', memberId: m.memberId, measurementId: res.medida.medidaId, force: true }, 'Reporte de medidas');
               });
@@ -541,10 +610,25 @@
           } }
         ]
       });
-    });
+    }
+
+    // Si la ficha ya está abierta con sus medidas cargadas, precargamos al instante sin viaje al servidor.
+    if (GBM.open && GBM.open.memberId === m.memberId && GBM.open.data && Array.isArray(GBM.open.data.medidas)) {
+      openWith(GBM.open.data.medidas[0] || null);
+      return;
+    }
+    gbCall('measurements.prefill', [m.memberId], function (r) { openWith(r.ultima || null); });
   }
 
   // ---------- Formulario: evaluación ----------
+
+  /** Meta legible de un ejercicio: «60 segundos», «20 repeticiones». */
+  function gbExerciseGoal(c) {
+    var units = { seg: ['segundo', 'segundos'], rep: ['repetición', 'repeticiones'] };
+    var u = units[String(c.unidad).toLowerCase()];
+    var n = Number(c.meta);
+    return c.meta + ' ' + (u ? u[n === 1 ? 0 : 1] : c.unidad);
+  }
 
   function gbEvalForm(m) {
     gbLoadCatalog(function (catalog) {
@@ -552,7 +636,7 @@
         [0, 1, 2, 3].map(function (level) {
           return '<div class="cp-gb-level"><h4>Nivel ' + level + '</h4><div class="cp-gb-form">' +
             catalog.filter(function (c) { return c.nivel === level; }).map(function (c) {
-              return gbField({ name: c.codigo, label: c.nombre, attrs: 'inputmode="numeric" placeholder="meta ' + c.meta + ' ' + c.unidad + '" autocomplete="off"' });
+              return gbField({ name: c.codigo, label: c.nombre + ' (' + gbExerciseGoal(c) + ')', attrs: 'inputmode="numeric" autocomplete="off"' });
             }).join('') + '</div></div>';
         }).join('') + '<p class="cp-hint" style="margin-top:12px">Llena solo los ejercicios que hizo. Resultado en repeticiones o segundos, según la meta indicada.</p>';
 
@@ -565,10 +649,10 @@
             var values = {}, fecha = data.fecha;
             Object.keys(data).forEach(function (k) { if (k !== 'fecha') values[k] = data[k]; });
             h.busy(true);
-            gbCall('evaluations.register', [{ memberId: m.memberId, fecha: fecha, valores: values }], function (res) {
+            gbExec('evaluations.register', [{ memberId: m.memberId, fecha: fecha, valores: values }], 'members.get', [m.memberId], function (res, ficha) {
               h.busy(false);
               if (!res.ok) { gbSetErrors(h.body, res.errors || {}); cpToast(res.message || 'Revisa los campos marcados.', 'warn'); return; }
-              h.close(); gbAfterChange(); cpToast('Evaluación guardada.', 'ok');
+              h.close(); gbApplyFichaRefresh(ficha); cpToast('Evaluación guardada.', 'ok');
               var p = res.evaluacion.puntajes;
               var summary = [0, 1, 2, 3].filter(function (l) { return p['n' + l] !== ''; }).map(function (l) { return 'Nivel ' + l + ': ' + Math.round(p['n' + l] * 100) + ' %'; }).join(' · ');
               gbConfirm('Evaluación guardada. ' + summary + '. ¿Preparar el reporte para enviarlo por WhatsApp?', { title: 'Evaluación guardada', okLabel: 'Preparar reporte' }, function () {

@@ -33,7 +33,7 @@ let lagMs = 0;            // retraso artificial de las respuestas (para ver cóm
 
 // ---------------------------------------------------------------- backend en memoria
 
-const SERVER_FILES = ['Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'DemoData.gs',
+const SERVER_FILES = ['I18n/I18nService.gs', 'I18n/I18nGym.gs', 'Auth.gs', 'Api.gs', 'Schema.gs', 'Repo.gs', 'Rules.gs', 'Members.gs', 'Payments.gs', 'DemoData.gs',
   'Measurements.gs', 'Evaluations.gs', 'Messaging.gs', 'Attendance.gs', 'Triggers.gs', 'Wallet.gs', 'Pages.gs',
   'Progress.gs', 'Rankings.gs', 'Finances.gs', 'Migration.gs', 'Modules.gs'];
 
@@ -44,6 +44,7 @@ const SITE_STUBS = `
   ['cpSaveSite_','cpSaveImages_','cpSaveCarousel_','cpSaveFeatures_','cpSavePrograms_','cpSaveSchedule_','cpSaveSocial_',
    'cpListImages_','cpUploadImage_','cpCheckImages_','cpRefreshCache_','cpSetupSheets_','cpBackup_']
     .forEach(function (n) { this[n] = function () { return { ok: true, message: 'Simulado en la vista previa.' }; }; }, this);
+  function getWebsiteData() { return { site: { nombre: 'Gymbars', lema: 'Entrena con nosotros' }, programs: [{ title: 'Nivel inicial' }], social: [] }; }
   function cpGetGoogleAuthResult() { return { status: 'pending' }; }
   function cpLogoutAdmin() { return { success: true }; }
 `;
@@ -91,8 +92,8 @@ function render(text, vars, depth = 0) {
   if (depth > 8) throw new Error('include demasiado profundo');
   const include = name => render(fs.readFileSync(path.join(CODE, name + '.html'), 'utf8'), vars, depth + 1);
   return text.replace(/<\?!?=\s*([\s\S]*?)\s*\?>/g, (_, expr) => {
-    const fn = new Function('include', ...Object.keys(vars), `return (${expr});`);
-    const out = fn(include, ...Object.values(vars));
+    const fn = new Function('include', 'i18nBoot_', ...Object.keys(vars), `return (${expr});`);
+    const out = fn(include, scope => backend.ctx.i18nBoot_(scope), ...Object.values(vars));
     return out == null ? '' : String(out);
   });
 }
@@ -117,7 +118,7 @@ window.google = { script: { run: (function () {
 })() } };
 </script>`;
 
-const RPC_ALLOWED = new Set(['gbApi', 'cpVerifyAdminAccess', 'cpGetGoogleAuthResult', 'cpLogoutAdmin']);
+const RPC_ALLOWED = new Set(['getI18n', 'gbApi', 'cpVerifyAdminAccess', 'cpGetGoogleAuthResult', 'cpLogoutAdmin']);
 
 function pageHtml(query) {
   const raw = fs.readFileSync(path.join(CODE, 'ConfigPanel', 'ConfigPanel.html'), 'utf8');
@@ -168,6 +169,10 @@ http.createServer((req, res) => {
       const p = url.searchParams, ctx = backend.ctx;
       backend.g.setActiveUser('');
       let out;
+      if (p.get('api') === 'i18n') {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({ config: ctx.i18nConfig_('site'), texts: p.get('lang') ? ctx.getI18n('site', p.get('lang')) : null }));
+      }
       if (p.get('comprobante')) out = ctx.gbVoucherPage_(p.get('comprobante'));
       else if (p.get('reporte')) out = ctx.gbReportPage_(p.get('reporte'), p.get('m'), p.get('r'), p.get('s'));
       else if (p.get('carnet')) out = ctx.gbCarnetPage_(p.get('carnet'));

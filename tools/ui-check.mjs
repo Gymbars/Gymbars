@@ -376,18 +376,21 @@ try {
       assert.equal(await b.count('#pane-miembros .cp-gb-search-icon'), 1, 'icono de búsqueda en Miembros');
       log('Lista cargada con un servidor lento');
 
-      // --- Carga inicial: el menú se desactiva y elegir otra pestaña a medias no se pierde
+      // --- Carga inicial: UNA sola llamada (cpVerifyAdminAccess) trae acceso y datos de la pestaña inicial.
+      // Mientras tanto la pantalla de verificación cubre el menú; al quitarse, la pestaña ya tiene sus cifras
+      // (sin una segunda espera con el menú desactivado).
       await b.goto(`${BASE}/?tab=progreso`);
-      await b.waitFor('document.getElementById("cp-nav").classList.contains("is-booting")', 20000);
-      assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('.cp-nav-item')).pointerEvents`), 'none', 'menú desactivado al cargar');
-      await b.evaluate(`document.querySelector('[data-tab="miembros"]').click()`);    // un clic que se cuela igual se ignora
-      await b.waitFor('!document.getElementById("cp-nav").classList.contains("is-booting")', 20000);
-      await sleep(300);
-      assert.equal(await b.evaluate('CP.tab'), 'progreso', 'la pestaña inicial no se pisa a medias');
+      await b.waitFor('getComputedStyle(document.getElementById("cp-auth-gate")).display !== "none"', 20000);
+      const gate = await b.evaluate(`(function(){ var r = document.getElementById('cp-auth-gate').getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight; })()`);
+      assert.equal(gate, true, 'la verificación cubre toda la pantalla (no se puede elegir otra pestaña a medias)');
+      await b.waitFor('getComputedStyle(document.getElementById("cp-auth-gate")).display === "none"', 20000);
+      assert.equal(await b.count('#gb-progress .cp-gb-stat') > 0, true, 'Progreso llega con cifras en la misma llamada');
+      assert.equal(await b.evaluate('CP.tab'), 'progreso', 'abre la pestaña pedida');
+      assert.equal(await b.evaluate('document.getElementById("cp-nav").classList.contains("is-booting")'), false, 'el menú queda activo');
       await b.click('[data-tab="miembros"]');
       await b.waitFor('#gb-m-list .cp-gb-row', 20000);
       assert.equal(await b.evaluate('CP.tab'), 'miembros', 'ya con el menú activo se puede cambiar');
-      log('Carga inicial: menú desactivado hasta terminar; después cambia de pestaña sin problema');
+      log('Carga inicial en una sola llamada: la verificación cubre el menú y Progreso llega con cifras');
       await b.goto(`${BASE}/?tab=miembros`);
       await b.waitFor('#gb-m-list .cp-gb-row', 20000);
 
@@ -559,6 +562,8 @@ try {
     log('Tablet emparejado');
     await t.shot(join(OUT, '41-escaner-inicio.png'));
 
+    // La prueba sustituye jsQR más abajo: se desactiva el lector nativo (BarcodeDetector) para que se use jsQR.
+    await t.evaluate('window.BarcodeDetector = undefined; true');
     await t.click('#start-btn');
     await t.waitFor('document.getElementById("scan").hidden === false');
     await t.waitFor('document.getElementById("video").videoWidth > 0');
@@ -703,7 +708,11 @@ try {
     await m.shot(join(OUT, '34-movil-ficha-final.png'));
     log('Móvil: la ficha mantiene su fondo hasta el final y deja espacio bajo el último botón (' + ficha.gap + ' px)');
     // «Guardar cambios» va al final del formulario (no flota); la barra superior solo trae correo y salir
-    await m.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(x){ x.remove(); }); GB.modals.length = 0; cpSwitchTab('sitio', true); cpMarkDirty(); true`);
+    // El panel arranca en Progreso con sus datos; los del sitio web se piden al abrir «sitio». Se marca el cambio
+    // cuando ya llegaron: al llegar, cpApplyData vuelve a dibujar el formulario y empieza sin cambios pendientes.
+    await m.evaluate(`document.querySelectorAll('.cp-gb-modal').forEach(function(x){ x.remove(); }); GB.modals.length = 0; cpSwitchTab('sitio', true); true`);
+    await m.waitFor('(CP.siteLoaded && !CP.siteLoading && CP.tab === "sitio")', 20000);   // entre paréntesis: es una expresión, no un selector
+    await m.evaluate('cpMarkDirty(); true');
     await sleep(400);
     const bar = JSON.parse(await m.evaluate(`(function(){ var e = document.querySelector('#pane-sitio .cp-save-btn'), r = e.getBoundingClientRect(), p = getComputedStyle(e.parentNode); return JSON.stringify({ sticky: p.position === 'sticky', inView: r.top >= 0 && r.bottom <= innerHeight, wide: r.width > 250, note: !document.querySelector('#pane-sitio .cp-dirty').hidden, topbarButtons: document.querySelectorAll('.cp-topbar .cp-btn--primary, .cp-topbar #cp-save, .cp-topbar .cp-dirty').length }); })()`));
     assert.deepEqual(bar, { sticky: false, inView: true, wide: true, note: true, topbarButtons: 0 }, 'guardar visible al final del formulario: ' + JSON.stringify(bar));

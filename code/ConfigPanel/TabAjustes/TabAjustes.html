@@ -18,12 +18,34 @@
 
   var GBS = { status: null, devices: null, config: null };
 
-  function gbShowSettings() {
-    gbRefreshMessageBadge();
+  function gbShowSettings(force) {
+    if (!force && !GBS.status) {
+      var boot = gbViewGet('settings_boot', 120000);
+      if (boot && boot.status) {
+        GBS.status = boot.status;
+        GBS.devices = boot.devices;
+        GBS.config = boot.config;
+        gbViewSet('settings', true);
+      }
+    }
+    if (!force && GBS.status && GBS.devices && GBS.config && gbViewGet('settings', 120000)) {
+      gbRenderAutomation();
+      gbRenderDevices();
+      gbRenderConfig();
+      return;
+    }
     if (!GBS.status) document.getElementById('gb-s-auto').innerHTML = gbSkeleton(4);
-    gbCall('automation.status', [], function (s) { GBS.status = s; gbRenderAutomation(); });
-    gbCall('devices.list', [], function (d) { GBS.devices = d; gbRenderDevices(); });
-    gbCall('config.get', [], function (c) { GBS.config = c; gbRenderConfig(); });
+    gbCall('settings.overview', [], function (r) {
+      GBS.status = r.status;
+      GBS.devices = r.devices;
+      GBS.config = r.config;
+      gbViewSet('settings', true);
+      gbViewSet('settings_boot', r);
+      if (r.status && typeof r.status.pendientes === 'number') gbUpdateMessageBadge(r.status.pendientes);
+      gbRenderAutomation();
+      gbRenderDevices();
+      gbRenderConfig();
+    });
   }
 
   // ---------- Automatización ----------
@@ -66,13 +88,14 @@
         gbCall('automation.run', [false], function (r) {
           var created = Object.keys(r.creados || {}).reduce(function (n, k) { return n + r.creados[k]; }, 0);
           cpToast(created + ' mensajes nuevos en la bandeja.' + (r.errores ? ' (' + r.errores + ' con error)' : ''), r.errores ? 'warn' : 'ok');
-          gbShowSettings();
+          gbInvalidateViews(['settings', 'badge']);
+          gbShowSettings(true);
         });
       });
     };
     var install = document.getElementById('gb-s-install');
     if (install) install.onclick = function () {
-      gbCall('automation.install', [], function (r) { cpToast('Proceso diario programado a las ' + r.hora + ':00.', 'ok'); gbShowSettings(); });
+      gbCall('automation.install', [], function (r) { cpToast('Proceso diario programado a las ' + r.hora + ':00.', 'ok'); gbInvalidateViews(['settings']); gbShowSettings(true); });
     };
   }
 
@@ -117,7 +140,7 @@
               .map(function (c) { return c.value; });
             if (!ids.length) { cpToast('Marca al menos un miembro.', 'warn'); return; }
             gbCall('members.bulkStatus', [ids, 'Inactivo'], function (res) {
-              h.close(); cpToast(res.cambiados + ' miembros pasaron a inactivo.', 'ok'); gbInvalidateMembers(); gbShowSettings();
+              h.close(); cpToast(res.cambiados + ' miembros pasaron a inactivo.', 'ok'); gbInvalidateMembers(); gbShowSettings(true);
             });
           } } : { label: ' ', onClick: function () {} }
         ].filter(function (b) { return b.label.trim(); })
@@ -162,7 +185,7 @@
     Array.prototype.forEach.call(box.querySelectorAll('[data-revoke]'), function (b) {
       b.onclick = function () {
         gbConfirm('El tablet dejará de poder registrar asistencia. Podrás conectarlo de nuevo con un código nuevo.', { title: 'Revocar tablet', danger: true, okLabel: 'Revocar' }, function () {
-          gbCall('devices.revoke', [b.getAttribute('data-revoke')], function () { cpToast('Tablet revocado.', 'ok'); gbShowSettings(); });
+          gbCall('devices.revoke', [b.getAttribute('data-revoke')], function () { cpToast('Tablet revocado.', 'ok'); gbInvalidateViews(['settings']); gbShowSettings(true); });
         });
       };
     });
@@ -182,7 +205,7 @@
               body: '<p style="font-size:13px;line-height:1.55">En el tablet abre la página del escáner' + (r.scannerUrl ? ' (<b>' + cpEsc(r.scannerUrl) + '</b>)' : '') +
                 ' y escribe este código. Vale <b>' + r.minutos + ' minutos</b> y sirve una sola vez.</p><div class="cp-gb-code">' + cpEsc(r.code) + '</div>' +
                 '<p class="cp-hint">Cuando el tablet quede conectado aparecerá en la lista.</p>',
-              foot: [{ label: 'Listo', kind: 'primary', onClick: function (m) { m.close(); gbShowSettings(); } }]
+              foot: [{ label: 'Listo', kind: 'primary', onClick: function (m) { m.close(); gbInvalidateViews(['settings']); gbShowSettings(true); } }]
             });
           });
         } }
@@ -219,21 +242,27 @@
     document.getElementById('gb-s-save').onclick = function () {
       var form = document.getElementById('gb-s-form');
       var data = gbFormData(form);
-      var changed = keys.filter(function (k) { return String(data[k]) !== String(c.valores[k]); });
-      if (!changed.length) { cpToast('No hay cambios.', 'ok'); return; }
-      gbSetErrors(form, {});
-      var errors = {}, done = 0;
-      (function next(i) {
-        if (i >= changed.length) {
-          if (Object.keys(errors).length) { gbSetErrors(form, errors); cpToast('Algunos valores no son válidos.', 'warn'); }
-          else { cpToast('Configuración guardada.', 'ok'); }
-          gbShowSettings();
-          return;
+      var payload = {};
+      var changedCount = 0;
+      keys.forEach(function (k) {
+        if (String(data[k]) !== String(c.valores[k])) {
+          payload[k] = data[k];
+          changedCount++;
         }
-        var k = changed[i];
-        gbCall('config.set', [k, data[k]], function () { done++; next(i + 1); },
-          { fail: function (msg) { errors[k] = msg; next(i + 1); } });
-      })(0);
+      });
+      if (!changedCount) { cpToast('No hay cambios.', 'ok'); return; }
+      gbSetErrors(form, {});
+      gbCall('config.setMany', [payload], function (res) {
+        var errors = (res && res.errors) || {};
+        if (Object.keys(errors).length) {
+          gbSetErrors(form, errors);
+          cpToast('Algunos valores no son válidos.', 'warn');
+        } else {
+          cpToast('Configuración guardada.', 'ok');
+        }
+        gbInvalidateViews(['settings', 'progress']);
+        gbShowSettings(true);
+      });
     };
   }
 </script>

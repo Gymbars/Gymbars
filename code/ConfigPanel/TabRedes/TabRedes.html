@@ -108,7 +108,7 @@
     cpUpdateSocialIcon(event.target.closest('.cp-social-row'));
   });
 
-  document.getElementById('cp-social-rows').addEventListener('click', function (event) {
+  document.getElementById('cp-social-rows').addEventListener('click', async function (event) {
     var button = event.target.closest('[data-act]');
     if (!button) return;
     var row = button.closest('.cp-social-row');
@@ -126,7 +126,7 @@
     }
 
     if (action === 'delete') {
-      if (!window.confirm('¿Quitar esta red social?')) return;
+      if (!await gbAsk('¿Quitar esta red social?')) return;
       CP.model.social.splice(index, 1);
       cpRenderSocial();
       cpMarkDirty();

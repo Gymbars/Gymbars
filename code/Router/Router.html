@@ -1,7 +1,7 @@
 <script>
   // ====================== ROUTER / INICIALIZACIÓN ======================
 
-  window.addEventListener('load', function () {
+  function gbBootSite_() {
     renderNavbar();
     renderHome();
     renderFooter();
@@ -11,7 +11,13 @@
     window.addEventListener('hashchange', handleRoute);
 
     setupScrollSpy();
-  });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', gbBootSite_);
+  } else {
+    gbBootSite_();
+  }
 
   /**
    * Rutas por hash:

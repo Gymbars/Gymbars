@@ -35,8 +35,10 @@ function gbLastPaymentMap_(payments) {
 }
 
 /** Datos de un miembro listos para el navegador (sin token QR). */
-function gbMemberView_(m) {
-  var full = gbIsAdmin_();
+function gbMemberView_(m, ctx) {
+  var full = ctx ? ctx.full : gbIsAdmin_();
+  var today = ctx ? ctx.today : gbToday_();
+  var countryCode = ctx ? ctx.countryCode : gbConfigGet_('pais_codigo', GB_DEFAULT_COUNTRY_CODE);
   return {
     memberId: String(m.MemberID),
     dpi: full ? String(m.DPI) : '',
@@ -45,16 +47,17 @@ function gbMemberView_(m) {
     apellidos: String(m.Apellidos),
     nombre: gbFullName_(m),
     fechaNacimiento: gbFmtDate_(m.FechaNacimiento),
-    edad: gbAge_(m.FechaNacimiento, gbToday_()),
+    edad: gbAge_(m.FechaNacimiento, today),
     telefono: String(m.Telefono),
-    telefonoWa: gbWaPhone_(m.Telefono, gbConfigGet_('pais_codigo', GB_DEFAULT_COUNTRY_CODE)),
+    telefonoWa: gbWaPhone_(m.Telefono, countryCode),
     correo: String(m.Correo || ''),
     genero: String(m.Genero),
     mensualidad: Number(m.Mensualidad) || 0,
     diaPago: m.DiaPago === '' || m.DiaPago == null ? '' : Number(m.DiaPago),
     estado: String(m.Estado),
     fechaRegistro: gbFmtDate_(m.FechaRegistro),
-    notas: String(m.Notas || '')
+    notas: String(m.Notas || ''),
+    idioma: String(m.Idioma || '')
   };
 }
 
@@ -77,11 +80,33 @@ function gbMemberOrThrow_(memberId) {
  */
 function gbMembersSearch_(query, filters) {
   filters = filters || {};
+  var isFullUnfiltered = !String(query == null ? '' : query).trim() && !filters.estado && !filters.pago;
+  var compute = function () {
+    if (typeof gbPrefetchTables_ === 'function') {
+      gbPrefetchTables_(['members', 'payments', 'config']);
+    }
+    return gbMembersSearchCompute_(query, filters);
+  };
+  if (isFullUnfiltered && typeof gbCachedView_ === 'function') {
+    var roleKey = gbIsAdmin_() ? 'A' : 'C';
+    return gbCachedView_('msearch:' + gbToday_() + ':' + roleKey, 120, compute);
+  }
+  return compute();
+}
+
+function gbMembersSearchCompute_(query, filters) {
+  filters = filters || {};
   var options = gbPaymentOptions_();
   var today = gbToday_();
   var members = gbList_('members');
   var lastPay = gbLastPaymentMap_();
   var words = gbSearchText_(query).split(/\s+/).filter(Boolean);
+
+  var viewCtx = {
+    full: gbIsAdmin_(),
+    today: today,
+    countryCode: gbConfigGet_('pais_codigo', GB_DEFAULT_COUNTRY_CODE)
+  };
 
   var items = [];
   members.forEach(function (m) {
@@ -95,7 +120,7 @@ function gbMembersSearch_(query, filters) {
     var status = gbPaymentStatus_(m, lastPay[m.MemberID], today, options);
     if (filters.pago && status.code !== filters.pago) return;
 
-    var view = gbMemberView_(m);
+    var view = gbMemberView_(m, viewCtx);
     view.pago = status;
     view.ultimoPago = lastPay[m.MemberID] ? gbFmtDate_(lastPay[m.MemberID]) : '';
     items.push(view);
@@ -119,6 +144,9 @@ function gbSortDesc_(rows, field) {
  * con puntaje, asistencia reciente y estado de pago.
  */
 function gbMemberGet_(memberId) {
+  if (typeof gbPrefetchTables_ === 'function') {
+    gbPrefetchTables_(['members', 'payments', 'attendance', 'measurements', 'evaluations', 'exercises', 'challenges', 'scores', 'config']);
+  }
   var m = gbMemberOrThrow_(memberId);
   var options = gbPaymentOptions_();
   var payments = gbList_('payments', function (p) { return p.MemberID === m.MemberID; });
@@ -235,6 +263,11 @@ function gbValidateMember_(input, existing, allMembers) {
     else clean.Estado = input.estado;
   }
   clean.Notas = String(input.notas == null ? '' : input.notas).trim().substring(0, 500);
+  clean.Idioma = String(input.idioma == null ? (existing ? existing.Idioma || '' : '') : input.idioma).trim().toLowerCase();
+  if (clean.Idioma && clean.Idioma !== String(existing && existing.Idioma || '') &&
+      !i18nActive_().some(function (l) { return l.code === clean.Idioma; })) {
+    errors.idioma = 'Ese idioma no está activo.';
+  }
   clean._payDate = payDate;
   return { errors: errors, clean: clean };
 }
@@ -261,7 +294,7 @@ function gbMemberSave_(input) {
 
     if (existing) {
       var patch = {};
-      ['DPI', 'Nombres', 'Apellidos', 'FechaNacimiento', 'Telefono', 'Correo', 'Genero', 'Mensualidad', 'DiaPago', 'Notas']
+      ['DPI', 'Nombres', 'Apellidos', 'FechaNacimiento', 'Telefono', 'Correo', 'Genero', 'Mensualidad', 'DiaPago', 'Notas', 'Idioma']
         .forEach(function (f) { patch[f] = clean[f]; });
       if (clean.Estado) patch.Estado = clean.Estado;
       var updated = gbUpdate_('members', existing.MemberID, patch);

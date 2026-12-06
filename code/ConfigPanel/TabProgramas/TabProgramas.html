@@ -190,7 +190,7 @@
     if (slug) slug.textContent = cpSlug(title.value) || 'sin-titulo';
   });
 
-  document.getElementById('cp-prog-list').addEventListener('click', function (event) {
+  document.getElementById('cp-prog-list').addEventListener('click', async function (event) {
     var button = event.target.closest('[data-act]');
     if (!button) return;
 
@@ -212,7 +212,7 @@
     }
 
     if (action === 'delete') {
-      if (!window.confirm('¿Quitar el programa «' + (program.title || 'sin título') + '» y todas sus instrucciones?')) return;
+      if (!await gbAsk('¿Quitar el programa «' + (program.title || 'sin título') + '» y todas sus instrucciones?')) return;
       CP.model.programs.splice(index, 1);
       cpRenderPrograms();
       cpMarkDirty();
