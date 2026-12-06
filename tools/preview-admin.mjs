@@ -123,7 +123,7 @@ const RPC_ALLOWED = new Set(['getI18n', 'gbApi', 'cpVerifyAdminAccess', 'cpGetGo
 function pageHtml(query) {
   const raw = fs.readFileSync(path.join(CODE, 'ConfigPanel', 'ConfigPanel.html'), 'utf8');
   const html = render(raw, {
-    activeTab: query.get('tab') || 'miembros', webAppUrl: '', isWebApp: false, googleAuthStartUrl: '', authCallbackUrl: ''
+    activeTab: query.get('tab') || 'miembros', webAppUrl: '', isWebApp: false, googleAuthStartUrl: ''
   });
   return html.replace('<head>', '<head>\n' + SHIM);
 }

@@ -248,7 +248,6 @@
     var CP_START_TAB = <?!= JSON.stringify(activeTab || 'progreso') ?>;
     var CP_WEB_URL = <?!= JSON.stringify(webAppUrl || '') ?>;
     var CP_IS_WEB_APP = <?!= JSON.stringify(typeof isWebApp !== 'undefined' && isWebApp === true) ?>;
-    var CP_AUTH_CALLBACK_URL = <?!= JSON.stringify(typeof authCallbackUrl !== 'undefined' ? authCallbackUrl : '') ?>;
     var CP_GOOGLE_AUTH_URL = <?!= JSON.stringify(typeof googleAuthStartUrl !== 'undefined' ? googleAuthStartUrl : '') ?>;
 
     var CP = {
@@ -563,13 +562,6 @@
     }
 
     var _cpAuthPopup = null;
-    window.addEventListener('message', function (e) {
-      var data = e.data;
-      if (!data || data.type !== 'gymbarsGoogleAuthUrl') return;
-      if (data.url && _cpAuthPopup && !_cpAuthPopup.closed) {
-        try { _cpAuthPopup.location.href = data.url; } catch (_) {}
-      }
-    });
 
     function cpDoGoogleLogin() {
       if (!CP_GOOGLE_AUTH_URL) {
@@ -582,14 +574,11 @@
         ? crypto.randomUUID().replace(/-/g, '')
         : 'admin' + Math.random().toString(36).substring(2) + Date.now().toString(36);
 
-      // El selector de cuentas de Google devuelve `state` y pone `nonce` en el token; la app
-      // compañera lee `nonce`. `callback` le dice a la app compañera a QUÉ implementación regresar
-      // (producción o pruebas); Google no lo acepta: con el cliente OAuth el servidor ya fija el regreso.
-      var viaGoogle = CP_GOOGLE_AUTH_URL.indexOf('https://accounts.google.com/') === 0;
+      // El selector de cuentas de Google devuelve `state` y pone `nonce` en el token.
+      // El regreso (producción o pruebas) lo fija el servidor en la dirección de Google.
       var authTarget = CP_GOOGLE_AUTH_URL +
         (CP_GOOGLE_AUTH_URL.indexOf('?') === -1 ? '?' : '&') +
-        'nonce=' + encodeURIComponent(nonce) + '&state=' + encodeURIComponent(nonce) +
-        (CP_AUTH_CALLBACK_URL && !viaGoogle ? '&callback=' + encodeURIComponent(CP_AUTH_CALLBACK_URL) : '');
+        'nonce=' + encodeURIComponent(nonce) + '&state=' + encodeURIComponent(nonce);
 
       var popup = null;
       try {

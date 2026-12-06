@@ -42,18 +42,6 @@ function gbCtx_() {
   return GB_CTX_ || { email: '', role: '' };
 }
 
-/**
- * Secreto compartido con la app de inicio de sesión (gymbars-auth).
- * Se lee de Script Properties (GOOGLE_AUTH_SHARED_SECRET); si no existe usa el
- * valor histórico de Code.gs para no romper el acceso. Rotación: ver README.
- */
-function gbAuthSecret_() {
-  var fromProps = PropertiesService.getScriptProperties().getProperty('GOOGLE_AUTH_SHARED_SECRET');
-  if (fromProps) return fromProps;
-  gbWarnOnce_('legacy-secret', 'El secreto de inicio de sesión sigue siendo el valor guardado en el código. Rótalo (README, "Seguridad").');
-  return GOOGLE_AUTH_SHARED_SECRET;
-}
-
 /** Escribe una advertencia en Bitácora como máximo una vez por hora. */
 function gbWarnOnce_(key, message) {
   try {
