@@ -1,7 +1,7 @@
 <footer class="footer" id="footer">
   <div class="footer-inner">
     <ul class="footer-social" id="footerSocial"></ul>
-    <!-- Una sola línea: licencia y copyright | Privacidad y términos | karpedream.com -->
+    <!-- Una sola línea: licencia y copyright · Privacidad · Términos · karpedream.com -->
     <p class="footer-legal" id="footerLegal"></p>
   </div>
 </footer>
@@ -23,9 +23,8 @@
     const sep = '<span class="footer-sep" aria-hidden="true">|</span>';
     const notice = [site.licencia, site.copyright].filter(Boolean).join(': ');
     const links = [];
-    if (legalUrl) {
-      links.push('<a href="' + escapeHtml_(legalUrl) + '" target="_blank" rel="noopener">Privacidad y términos</a>');
-    }
+    if (privacyUrl) links.push('<a href="' + escapeHtml_(privacyUrl) + '" target="_blank" rel="noopener">Privacidad</a>');
+    if (termsUrl) links.push('<a href="' + escapeHtml_(termsUrl) + '" target="_blank" rel="noopener">Términos</a>');
     links.push('<a href="https://www.karpedream.com" target="_blank" rel="noopener">karpedream.com</a>');
     // En teléfonos el aviso queda en una línea y los enlaces debajo, sin un «·» suelto.
     document.getElementById('footerLegal').innerHTML =
