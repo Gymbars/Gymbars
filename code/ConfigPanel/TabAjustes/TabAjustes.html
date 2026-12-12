@@ -168,7 +168,7 @@
           : '<b>Falta la dirección de la página del escáner</b> (ver «Configuración» más abajo).') + '</p>' +
       (d.items.length
         ? '<div class="cp-gb-list">' + d.items.map(function (x) {
-            return '<div class="cp-gb-row cp-gb-row--static" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto">' +
+            return '<div class="cp-gb-row cp-gb-row--static" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 180px">' +
               '<div><div class="cp-gb-name">' + cpEsc(x.nombre) + '</div><div class="cp-gb-sub">' + cpEsc(x.id) + '</div></div>' +
               '<div class="cp-gb-sub">' + (x.ultimoUso ? 'Último uso ' + cpEsc(gbDate(x.ultimoUso.slice(0, 10)) + ' ' + x.ultimoUso.slice(11, 16)) : 'Sin uso todavía') + '</div>' +
               '<div class="cp-gb-cell-end">' + (x.activo ? '<span class="cp-gb-chip is-ok">Activo</span><button type="button" class="cp-btn cp-btn--small cp-btn--danger" data-revoke="' + cpEsc(x.id) + '">Revocar</button>'
@@ -177,7 +177,8 @@
         : '<div class="cp-empty"><strong>Todavía no hay tablets conectados</strong><p>Conecta el tablet de la entrada para empezar a registrar asistencia.</p></div>');
 
     var deviceList = box.querySelector('.cp-gb-list');
-    if (deviceList) gbListTools(box, { id: 'tablets', rows: deviceList.children, before: deviceList, search: 'Buscar tablet', cols: [
+    if (deviceList) gbListTools(box, { id: 'tablets', rows: deviceList.children, before: deviceList, search: 'Buscar tablet',
+      head: [{ label: 'Tablet', col: 0 }, { label: 'Último uso', col: 1 }, { label: 'Estado', col: 2, end: true }], cols: [
       gbCol(d.items, 'Nombre', function (x) { return x.nombre; }), gbCol(d.items, 'Último uso', function (x) { return x.ultimoUso; }),
       gbCol(d.items, 'Estado', function (x) { return x.activo ? 'Activo' : 'Revocado'; }, { filter: true })] });
 

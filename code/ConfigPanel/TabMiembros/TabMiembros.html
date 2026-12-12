@@ -30,6 +30,10 @@
     <option value="edad">Menor edad</option>
     <option value="edad_d">Mayor edad</option>
     <option value="id">ID</option>
+    <option value="tel">Teléfono</option>
+    <option value="tel_d">Teléfono (descendente)</option>
+    <option value="estado">Estado A–Z</option>
+    <option value="estado_d">Estado Z–A</option>
   </select>
   <span class="cp-spacer"></span>
   <button type="button" class="cp-btn cp-btn--primary" id="gb-m-new">Nuevo miembro</button>
@@ -50,7 +54,9 @@
     nombre: [function (m) { return m.nombre; }, 1], nombre_d: [function (m) { return m.nombre; }, -1],
     vence: [function (m) { return m.pago && m.pago.nextDue; }, 1], vence_d: [function (m) { return m.pago && m.pago.nextDue; }, -1],
     pago: [function (m) { return m.ultimoPago; }, 1], pago_d: [function (m) { return m.ultimoPago; }, -1],
-    edad: [function (m) { return m.edad; }, 1], edad_d: [function (m) { return m.edad; }, -1], id: [function (m) { return m.memberId; }, 1]
+    edad: [function (m) { return m.edad; }, 1], edad_d: [function (m) { return m.edad; }, -1], id: [function (m) { return m.memberId; }, 1],
+    tel: [function (m) { return m.telefono; }, 1], tel_d: [function (m) { return m.telefono; }, -1],
+    estado: [function (m) { return m.estado; }, 1], estado_d: [function (m) { return m.estado; }, -1]
   };
 
   function gbShowMembers() {
@@ -138,6 +144,10 @@
         };
       })
     });
+    // Encabezados (después de las casillas, para dejar su hueco): ordenan con el mismo menú «Ordenar».
+    gbHeadSort(gbListHead(list.querySelector('.cp-gb-list'), [
+      { label: 'Miembro' }, { label: 'Teléfono' }, { label: 'Pago' }, { label: 'Estado', end: true }
+    ]), document.getElementById('gb-m-orden'), [['nombre', 'nombre_d'], ['tel', 'tel_d'], ['vence', 'vence_d'], ['estado', 'estado_d']]);
   }
 
   gbBindSearchBox('gb-m-q',

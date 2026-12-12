@@ -72,6 +72,8 @@
       <option value="monto">Menor monto</option>
       <option value="concepto">Concepto A–Z</option>
       <option value="concepto_d">Concepto Z–A</option>
+      <option value="tipo">Tipo A–Z</option>
+      <option value="tipo_d">Tipo Z–A</option>
     </select>
   </div>
   <div id="gb-f-mov-summary" class="cp-gb-summary"></div>
@@ -261,7 +263,8 @@
       key: function (p) { return p.productoId; }, name: function (p) { return p.nombre; },
       options: [productOption(true, 'Activar'), productOption(false, 'Desactivar')]
     });
-    gbListTools(box, { id: 'productos', rows: box.querySelectorAll('.cp-gb-pick'), onApply: picks.paint, search: 'Buscar producto', cols: [
+    gbListTools(box, { id: 'productos', rows: box.querySelectorAll('.cp-gb-pick'), onApply: picks.paint, search: 'Buscar producto',
+      head: [{ label: 'Producto', col: 0 }, { label: 'Venta rápida', end: true }], cols: [
       gbCol(shown, 'Nombre', function (p) { return p.nombre; }), gbCol(shown, 'Precio', function (p) { return p.precio; }),
       gbCol(shown, 'Stock', function (p) { return p.stock; }), gbCol(shown, 'Vendidos', function (p) { return p.vendidosPeriodo || 0; }),
       gbCol(shown, 'Existencias', function (p) { return p.stock === '' || p.stock === null ? 'Sin límite' : p.stock <= 0 ? 'Agotado' : p.stock <= 5 ? 'Poco stock' : 'Con stock'; }, { filter: true, sort: false }),
@@ -331,7 +334,8 @@
 
     items = gbSortItems(items, {
       fecha: [function (m) { return m.sort || m.fecha; }, 1], monto: [function (m) { return m.monto; }, 1], monto_d: [function (m) { return m.monto; }, -1],
-      concepto: [function (m) { return m.concepto; }, 1], concepto_d: [function (m) { return m.concepto; }, -1]
+      concepto: [function (m) { return m.concepto; }, 1], concepto_d: [function (m) { return m.concepto; }, -1],
+      tipo: [function (m) { return (GB_MOV_LABELS[m.tipo] || [m.tipo])[0]; }, 1], tipo_d: [function (m) { return (GB_MOV_LABELS[m.tipo] || [m.tipo])[0]; }, -1]
     }, document.getElementById('gb-f-orden').value);
 
     var filtered = words.length > 0 || !!GBF.tipo;
@@ -379,6 +383,10 @@
         }
       }]
     });
+    // Encabezados: ordenan con el menú «Ordenar» ('' = más recientes, la fecha descendente).
+    gbHeadSort(gbListHead(list.querySelector('.cp-gb-list'), [
+      { label: 'Fecha' }, { label: 'Concepto' }, { label: 'Tipo' }, { label: 'Monto', end: true }
+    ]), document.getElementById('gb-f-orden'), [['fecha', '', true], ['concepto', 'concepto_d'], ['tipo', 'tipo_d'], ['monto', 'monto_d', true]]);
   }
 
   function gbProductById_(id) {

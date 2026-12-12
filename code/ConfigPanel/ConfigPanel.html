@@ -443,9 +443,15 @@
       var chkMsg = document.getElementById('cp-gate-checking-msg');
       if (chkMsg) chkMsg.textContent = 'Validando permisos y cargando panel…';
       var token = cpGetToken();
+      // Si la verificación no responde, no dejar la pantalla «Validando…» para siempre.
+      var gateTimer = window.setTimeout(function () {
+        cpShowGateView('login');
+        cpSetGateError('El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.');
+      }, CP_RPC_TIMEOUT.read);
 
       google.script.run
         .withSuccessHandler(function (res) {
+          window.clearTimeout(gateTimer);
           if (res && res.authorized) {
             CP.pendingBoot = res.boot || null;
             cpOnAccessGranted(res.email, res.role, res.entorno);
@@ -458,6 +464,7 @@
           }
         })
         .withFailureHandler(function (err) {
+          window.clearTimeout(gateTimer);
           cpShowGateView('login');
           cpSetGateError((err && err.message) ? err.message : 'Error al verificar acceso.');
         })
@@ -507,8 +514,12 @@
         cpLoadData(start);
       } else {
         cpSetBooting(true);
-        cpSwitchTab(start, true);
-        if (CPL.pending === 0) cpSetBooting(false);
+        try {
+          cpSwitchTab(start, true);
+        } finally {
+          // Si la pestaña inicial falla al pintarse, el menú no debe quedarse desactivado.
+          if (CPL.pending === 0) cpSetBooting(false);
+        }
       }
     }
 
@@ -987,12 +998,35 @@
 
       var token = cpLoaderStart(block, scope);
       var tapped = cpTappedControl();
-      var finish = function () { cpLoaderEnd(token); cpControlIdle(tapped); if (key) delete CPL.inflight[key]; };
+      var done = false, timedOut = false, watchdog = null;
+      // finish es idempotente: lo pueden llamar la respuesta, el error o el vigilante, solo cuenta una vez.
+      var finish = function () {
+        if (done) return;
+        done = true;
+        window.clearTimeout(watchdog);
+        cpLoaderEnd(token); cpControlIdle(tapped); if (key) delete CPL.inflight[key];
+      };
+
+      // google.script.run no tiene límite de tiempo: si la respuesta nunca llega (la computadora se suspendió,
+      // se cortó la red, el servidor quedó esperando un bloqueo o pasó su límite de ejecución) ni el éxito ni
+      // el error se ejecutan y la barra y el bloqueo se quedarían para siempre. El vigilante los libera.
+      watchdog = window.setTimeout(function () {
+        if (done) return;
+        timedOut = true;
+        finish();
+        if (isRead) {
+          var msg = 'El servidor tardó demasiado en responder. Revisa tu conexión e inténtalo de nuevo.';
+          if (handlers.fail) handlers.fail(msg); else cpToast(msg, 'error');
+        } else {
+          cpToast('El servidor está tardando más de lo normal. La acción puede terminar sola: revisa el resultado antes de repetirla.', 'warn', true);
+        }
+      }, isRead ? CP_RPC_TIMEOUT.read : CP_RPC_TIMEOUT.write);
 
       google.script.run
         .withSuccessHandler(function (result) {
           // Primero se ejecuta el resultado (que puede pedir lecturas nuevas) y después se libera el bloqueo.
-          CPL.followScope = isRead ? null : token.scope;
+          // Si llega tarde (después del vigilante) igual se aplica: así se ven los datos o el guardado real.
+          CPL.followScope = isRead || timedOut ? null : token.scope;
           try {
             if (handlers.ok) handlers.ok(result);
             else cpToast((result && result.message) || 'Listo.', 'ok');
@@ -1000,6 +1034,7 @@
         })
         .withFailureHandler(function (err) {
           finish();
+          if (timedOut && isRead) return;            // ya se avisó cuando venció el tiempo
           var message = err && err.message ? err.message : 'No se pudo completar la acción.';
           if (cpHandleAuthError(message)) return;
           if (handlers.fail) handlers.fail(message);
@@ -1080,6 +1115,12 @@
     //   - acciones que modifican datos: además bloquean la ventana o pestaña activa con un
     //     indicador giratorio, y un segundo envío idéntico se ignora (no se duplica nada).
     var CPL = { pending: 0, timer: null, inflight: {}, legacy: [], followScope: null, click: null };
+
+    /**
+     * Tiempo máximo de espera de una llamada antes de liberar la pantalla (ms). Una lectura normal tarda 1–5 s
+     * (hasta ~15 s si el servidor arranca en frío); una escritura puede esperar el bloqueo de la hoja (20 s, Repo.gs).
+     */
+    var CP_RPC_TIMEOUT = { read: 45000, write: 90000 };
 
     /** Elemento que se bloquea: el indicado, la ventana abierta más reciente o la pestaña activa. */
     function cpLoaderScope(preferred) {

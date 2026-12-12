@@ -117,7 +117,8 @@
           : '<span class="cp-badge is-error">Falta</span>') +
       '</div>';
     }).join('');
-    gbListTools(container, { id: 'sys-tabs', rows: container.children, search: 'Buscar pestaña', cols: [
+    gbListTools(container, { id: 'sys-tabs', rows: container.children, search: 'Buscar pestaña',
+      head: [{ label: 'Pestaña', col: 0 }, { label: 'Filas', col: 1, end: true }], cols: [
       gbCol(tabs, 'Nombre', function (t) { return t.name; }), gbCol(tabs, 'Filas', function (t) { return t.exists ? t.rows : ''; }),
       gbCol(tabs, 'Estado', function (t) { return t.exists ? 'Disponible' : 'Falta'; }, { filter: true })] });
   }
