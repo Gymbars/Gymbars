@@ -21,13 +21,14 @@
 
 <div id="gb-f-stats" class="cp-gb-stats"></div>
 
-<div class="cp-gb-cols cp-gb-cols--aligned" id="gb-f-main" hidden>
+<div class="cp-gb-cols cp-gb-cols--aligned cp-gb-cols--tools" id="gb-f-main" hidden>
   <div class="cp-gb-section-head">
     <h3 id="gb-f-prod-title">Venta rápida y productos</h3>
     <label class="cp-hint" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
       <input type="checkbox" id="gb-f-show-inactive" data-no-dirty> Mostrar inactivos
     </label>
   </div>
+  <div id="gb-f-prod-tools"></div>
   <div id="gb-f-products"></div>
 
   <div>
@@ -202,6 +203,7 @@
     var all = (GBF.data && GBF.data.productos) || [];
     var shown = all.filter(function (p) { return GBF.showInactive || p.activo; });
 
+    gbProdToolsSlot_();
     if (!shown.length) {
       box.innerHTML = '<div class="cp-empty"><strong>No hay productos activos</strong>' +
         '<p>Agrega bebidas o snacks con «Nuevo producto» para registrar ventas con un toque.</p></div>';
@@ -264,11 +266,19 @@
       options: [productOption(true, 'Activar'), productOption(false, 'Desactivar')]
     });
     gbListTools(box, { id: 'productos', rows: box.querySelectorAll('.cp-gb-pick'), onApply: picks.paint, search: 'Buscar producto',
+      bar: gbProdToolsSlot_(),   // en su propia fila: «Últimos 6 meses» empieza donde empieza la lista
       head: [{ label: 'Producto', col: 0 }, { label: 'Venta rápida', end: true }], cols: [
       gbCol(shown, 'Nombre', function (p) { return p.nombre; }), gbCol(shown, 'Precio', function (p) { return p.precio; }),
       gbCol(shown, 'Stock', function (p) { return p.stock; }), gbCol(shown, 'Vendidos', function (p) { return p.vendidosPeriodo || 0; }),
       gbCol(shown, 'Existencias', function (p) { return p.stock === '' || p.stock === null ? 'Sin límite' : p.stock <= 0 ? 'Agotado' : p.stock <= 5 ? 'Poco stock' : 'Con stock'; }, { filter: true, sort: false }),
       gbCol(shown, 'Estado', function (p) { return p.activo ? 'Activo' : 'Inactivo'; }, { filter: true, sort: false })] });
+  }
+
+  /** Vacía (y devuelve) la fila del buscador de productos: se vuelve a llenar en cada repintado. */
+  function gbProdToolsSlot_() {
+    var slot = document.getElementById('gb-f-prod-tools');
+    slot.innerHTML = '';
+    return slot;
   }
 
   function gbRenderMonthsChart_(months) {
