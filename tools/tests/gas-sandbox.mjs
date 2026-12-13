@@ -141,7 +141,6 @@ export function loadGas(files, opts = {}) {
   const sandbox = {
     console,
     Date, JSON, Math, Object, Array, String, Number, RegExp, Error, Map, Set, isNaN, parseFloat, parseInt,
-    GOOGLE_AUTH_SHARED_SECRET: 'legacy-secret',
     log_: (type, status, data) => logs.push({ type, status, data }),
     ss_: () => ({
       getOwner: () => (opts.owner ? { getEmail: () => opts.owner } : null),
@@ -244,7 +243,7 @@ export function loadGas(files, opts = {}) {
     lock: state,
     sheets: opts.sheets || {},
     setActiveUser: email => { state.activeUser = email; },
-    /** Guarda una sesión como lo hace cpCompleteGoogleAuth_. */
+    /** Guarda una sesión como lo hace cpGoogleAuthFinish_. */
     addSession: (token, email, ttlMs = 3600_000) =>
       propStore.set('CP_SESSION_' + token, JSON.stringify({ email, expiry: Date.now() + ttlMs }))
   };

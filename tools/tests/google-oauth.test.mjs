@@ -3,7 +3,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadGas } from './gas-sandbox.mjs';
@@ -23,7 +23,7 @@ const goodClaims = (over = {}) => ({
 function load({ props = OAUTH, claims = goodClaims(), status = 200 } = {}) {
   const g = loadGas(['ConfigPanel/ConfigPanelService.gs'], {
     props, baseUrl: 'https://script.google.com/macros/s/GYM123/u/2/exec',
-    extra: "var GOOGLE_AUTH_START_URL = 'https://script.google.com/macros/s/COMPANION/exec'; function gbPurgeSessions_() {}"
+    extra: 'function gbPurgeSessions_() {}'
   });
   g.fetches = [];
   g.ctx.UrlFetchApp = { fetch: (url, opts) => {
@@ -36,8 +36,19 @@ function load({ props = OAUTH, claims = goodClaims(), status = 200 } = {}) {
   return g;
 }
 
-test('sin cliente OAuth el botón sigue usando la app compañera', () => {
-  assert.equal(load({ props: {} }).ctx.cpGoogleAuthStartUrl_(), 'https://script.google.com/macros/s/COMPANION/exec');
+test('sin cliente OAuth el botón no tiene dirección (el panel dice que no está configurado)', () => {
+  assert.equal(load({ props: {} }).ctx.cpGoogleAuthStartUrl_(), '');
+  assert.equal(load({ props: { GOOGLE_OAUTH_CLIENT_ID: CLIENT_ID } }).ctx.cpGoogleAuthStartUrl_(), '');
+});
+
+test('la antigua app compañera ya no existe: sin secreto compartido ni ruta de firma', () => {
+  const g = load();
+  assert.equal(typeof g.ctx.cpCompleteGoogleAuth_, 'undefined');
+  const sources = ['Code.gs', 'Auth.gs', 'ConfigPanel/ConfigPanelService.gs', 'ConfigPanel/ConfigPanel.html']
+    .map(f => readFileSync(join(CODE, f), 'utf8')).join('\n');
+  assert.doesNotMatch(sources, /parameter\.googleAuth|gymbarsGoogleAuthUrl|GOOGLE_AUTH_SHARED_SECRET|GOOGLE_AUTH_START_URL|callback=/);
+  assert.doesNotMatch(sources, /'[0-9a-f]{64}'/, 'sin secretos hex en el código');
+  assert.ok(!existsSync(join(CODE, '..', 'gymbars-auth')), 'carpeta gymbars-auth eliminada');
 });
 
 test('con cliente OAuth el botón abre el selector de cuentas de Google y regresa a esta implementación', () => {
@@ -94,12 +105,11 @@ test('cancelar en Google avisa al panel; un state inválido se ignora', () => {
   assert.equal(g.ctx.cpIsGoogleOAuthCallback_({ googleAuth: 'p', sig: 's', nonce: NONCE }), false);
 });
 
-test('el panel envía nonce y state, y no manda `callback` a Google', () => {
+test('el panel envía nonce y state a Google', () => {
   const html = readFileSync(join(CODE, 'ConfigPanel/ConfigPanel.html'), 'utf8');
   assert.match(html, /'nonce=' \+ encodeURIComponent\(nonce\) \+ '&state=' \+ encodeURIComponent\(nonce\)/);
-  assert.match(html, /CP_AUTH_CALLBACK_URL && !viaGoogle/);
+  assert.doesNotMatch(html, /callback=/);
   const code = readFileSync(join(CODE, 'Code.gs'), 'utf8');
-  assert.ok(code.indexOf('cpIsGoogleOAuthCallback_(') < code.indexOf('e.parameter.googleAuth'));
   const post = code.slice(code.indexOf('function doPost(e) {'));
   assert.ok(post.indexOf('cpIsGoogleOAuthCallback_(e.parameter)') < post.indexOf('postData'));
 });

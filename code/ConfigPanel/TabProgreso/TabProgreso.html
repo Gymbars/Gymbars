@@ -113,8 +113,9 @@
     }
 
     root.innerHTML = stats + banner + stale + gbRankingSection(o.ranking) +
-      '<div class="cp-gb-cols cp-gb-cols--aligned">' +
+      '<div class="cp-gb-cols cp-gb-cols--aligned cp-gb-cols--tools">' +
         '<div class="cp-gb-section-head"><h3>Necesitan atención (' + o.totalAtencion + ')</h3></div>' +
+        '<div id="gb-p-att-tools"></div>' +
         '<div id="gb-p-attention">' + attention + '</div>' +
         '<div>' +
           '<div class="cp-panel" id="gb-p-weeks"><div class="cp-gb-section-head"><h3>Visitas por semana</h3>' +
@@ -125,9 +126,14 @@
         '</div>' +
       '</div>';
     var attBox = document.getElementById('gb-p-attention');
-    if (o.atencion.length) gbListTools(attBox, { id: 'atencion', rows: attBox.firstChild.children, search: 'Buscar miembro', cols: [
-      gbCol(o.atencion, 'Nombre', function (a) { return a.nombre; }), gbCol(o.atencion, 'Pago', function (a) { return a.pago && a.pago.label; }, { filter: true }),
-      gbCol(o.atencion, 'Vencimiento', function (a) { return a.pago && a.pago.nextDue; })] });
+    // La barra de buscar va en su propia fila (gb-p-att-tools): así «Visitas por semana» empieza donde empieza la lista.
+    if (o.atencion.length) gbListTools(attBox, {
+      id: 'atencion', rows: attBox.firstChild.children, search: 'Buscar miembro', bar: document.getElementById('gb-p-att-tools'),
+      head: [{ label: 'Miembro', col: 0 }, { label: 'Pago', col: 1 }, { label: 'Motivo', col: 3 }, { label: '' }],
+      cols: [
+        gbCol(o.atencion, 'Nombre', function (a) { return a.nombre; }), gbCol(o.atencion, 'Pago', function (a) { return a.pago && a.pago.label; }, { filter: true }),
+        gbCol(o.atencion, 'Vencimiento', function (a) { return a.pago && a.pago.nextDue; }),
+        gbCol(o.atencion, 'Motivo', function (a) { return a.motivos.map(function (r) { return r.texto; }).join(', '); })] });
   }
 
   // ---------- Ranking: top 3 de asistencia y de cada reto ----------

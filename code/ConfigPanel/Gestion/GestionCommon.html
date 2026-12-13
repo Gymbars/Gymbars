@@ -33,13 +33,38 @@
    */
   function gbCall(action, args, ok, opts) {
     opts = opts || {};
+    var isRead = !!GB_READ_ACTIONS[action];
     cpRun(action, args || [], {
-      busy: GB_READ_ACTIONS[action] ? false : true,
+      busy: isRead ? false : true,
       scope: opts.scope,
       ok: ok,
-      fail: opts.fail || function (message) { cpToast(message, 'error'); }
+      fail: function (message) {
+        if (isRead) gbLoadFailed(message);
+        (opts.fail || function (m) { cpToast(m, 'error'); })(message);
+      }
     });
   }
+
+  /**
+   * Si una lectura falla (o el servidor no responde a tiempo), el esqueleto de carga de la pestaña activa
+   * no se queda girando para siempre: se cambia por un aviso con «Reintentar», que vuelve a abrir la pestaña.
+   */
+  function gbLoadFailed(message) {
+    var pane = document.getElementById('pane-' + CP.tab);
+    if (!pane) return;
+    Array.prototype.forEach.call(pane.querySelectorAll('.cp-skeleton'), function (sk) {
+      var box = document.createElement('div');
+      box.className = 'cp-empty cp-gb-load-error';
+      box.setAttribute('role', 'alert');
+      box.innerHTML = '<strong>No se pudieron cargar los datos</strong><p>' + cpEsc(message || 'Revisa tu conexión e inténtalo de nuevo.') + '</p>' +
+        '<button type="button" class="cp-btn cp-btn--small" data-gb-retry>Reintentar</button>';
+      sk.parentNode.replaceChild(box, sk);
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-gb-retry]')) cpSwitchTab(CP.tab, true);
+  });
 
   /**
    * Ejecuta una mutación y una recarga en UNA sola llamada RPC (panel.exec).
@@ -233,10 +258,11 @@
    * onSearch(texto) al pulsar el botón «Buscar» (por defecto ejecuta onQuery).
    */
   function gbBindSearchBox(inputId, onQuery, onEnter, onSearch) {
-    var input = document.getElementById(inputId);
+    var input = typeof inputId === 'string' ? document.getElementById(inputId) : inputId;   // id o el propio <input>
+    var id = input.id;
     var root = input.parentNode;
-    var clear = document.getElementById(inputId + '-clear') || (root && root.querySelector('.cp-gb-search-clear'));
-    var btn = document.getElementById(inputId + '-btn') || (root && root.querySelector('.cp-gb-search-btn'));
+    var clear = (id && document.getElementById(id + '-clear')) || (root && root.querySelector('.cp-gb-search-clear'));
+    var btn = (id && document.getElementById(id + '-btn')) || (root && root.querySelector('.cp-gb-search-btn'));
     var sync = function () { if (clear) clear.hidden = !input.value; };
     input.addEventListener('input', function () { sync(); onQuery(input.value); });
     input.addEventListener('keydown', function (e) {
@@ -304,13 +330,92 @@
   }
 
   /**
+   * Fila de encabezados para una lista en rejilla (.cp-gb-list): copia la rejilla de sus filas para que
+   * cada título quede sobre su columna. defs: [{ label, end }] (end: alineado a la derecha).
+   * Si las filas ya tienen casilla de selección, deja el mismo hueco a la izquierda. Devuelve las celdas.
+   */
+  function gbListHead(list, defs) {
+    if (!list) return [];
+    var sample = list.querySelector('.cp-gb-row:not(.cp-gb-head), .cp-check-row:not(.cp-gb-head)');
+    if (!sample) return [];
+    var head = document.createElement('div');
+    // Copia las clases de la fila (su rejilla) menos cp-gb-row: el encabezado no es una fila de datos, así no lo
+    // encuentran los selectores de filas (clics, conteos, pruebas). El CSS le da la misma rejilla con .cp-gb-head.
+    head.className = sample.className.split(/\s+/).filter(function (c) {
+      return c && !/^is-/.test(c) && c !== 'cp-gb-row' && c !== 'cp-gb-row--static';
+    }).join(' ') + ' cp-gb-head';
+    head.style.gridTemplateColumns = sample.style.gridTemplateColumns;
+    var cells = defs.map(function (d) {
+      var cell = document.createElement('div');
+      cell.className = 'cp-gb-hcell' + (d.end ? ' is-end' : '');
+      cell.textContent = d.label || '';
+      head.appendChild(cell);
+      return cell;
+    });
+    var node = head;
+    if (Array.prototype.some.call(list.children, function (el) { return el.classList.contains('cp-gb-pick'); })) node = gbPickGap(head);
+    list.insertBefore(node, list.firstChild);
+    return cells;
+  }
+
+  /** Envuelve una fila sin casilla (encabezado o fila que no se puede elegir) con un hueco del ancho de la casilla. */
+  function gbPickGap(row) {
+    var wrap = document.createElement('div');
+    wrap.className = 'cp-gb-pick' + (row.classList.contains('cp-gb-head') ? ' cp-gb-pick--head' : ' cp-gb-pick--none');
+    wrap.innerHTML = '<span class="cp-gb-pick-gap" aria-hidden="true"></span>';
+    if (row.parentNode) row.parentNode.insertBefore(wrap, row);
+    wrap.appendChild(row);
+    return wrap;
+  }
+
+  /** Botón de ordenar dentro de una celda de encabezado (th o celda de gbListHead). */
+  function gbSortButton(cell, label, onClick) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cp-gb-th';
+    btn.textContent = label;
+    btn.addEventListener('click', function (e) { e.stopPropagation(); onClick(btn); });
+    cell.textContent = '';
+    cell.appendChild(btn);
+    return btn;
+  }
+
+  /**
+   * Encabezados que ordenan con un <select> de orden que ya existe (Miembros, Movimientos).
+   * defs[k] = [valor ascendente, valor descendente, empezar descendente] o null si la columna no ordena.
+   * Ambos valores deben existir como <option> en el select.
+   */
+  function gbHeadSort(cells, select, defs) {
+    if (!select) return;
+    var cur = select.value;
+    cells.forEach(function (cell, k) {
+      var d = defs[k];
+      if (!d) return;
+      cell.setAttribute('aria-sort', cur === d[0] ? 'ascending' : cur === d[1] ? 'descending' : 'none');
+      var btn = gbSortButton(cell, cell.textContent, function () {
+        var v = select.value;
+        select.value = v === d[0] ? d[1] : v === d[1] ? d[0] : (d[2] ? d[1] : d[0]);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        // La lista se vuelve a pintar: el foco vuelve al mismo encabezado.
+        var again = document.querySelector('[data-sort-for="' + select.id + ':' + k + '"]');
+        if (again) again.focus();
+      });
+      btn.setAttribute('data-sort-for', select.id + ':' + k);
+    });
+  }
+
+  /**
    * Barra de buscar, ordenar y filtrar sobre filas ya pintadas dentro de host.
-   * opts: { id, rows: [elementos], search: texto de ayuda, before: elemento, heads: [th],
+   * opts: { id, rows: [elementos], search: texto de ayuda, before: elemento, bar: elemento donde poner la barra,
+   *         heads: [th], head: [{ label, col, end }] (fila de encabezados para listas en rejilla),
    *         cols: [{ label, value(fila, i), sort, filter }] } (value recibe el elemento y su posición).
    */
   function gbListTools(host, opts) {
     var rows = Array.prototype.slice.call(opts.rows || []);
-    if (rows.length < 2) return;
+    if (rows.length < 2) {
+      if (opts.head && rows.length) gbListHead(rows[0].parentNode, opts.head);
+      return;
+    }
     var st = GB.tools[opts.id] || (GB.tools[opts.id] = { q: '', col: -1, dir: 1, filters: {} });
     var parent = rows[0].parentNode;
     var data = rows.map(function (row, i) { return opts.cols.map(function (c) { return c.value(row, i); }); });
@@ -319,17 +424,28 @@
     bar.className = 'cp-toolbar cp-gb-tools';
     var selects = [];
 
+    var input = null, searchClear = null;
     if (opts.search) {
-      var input = document.createElement('input');
-      input.type = 'search';
-      input.className = 'cp-gb-tools-search';
+      // Mismo buscador que el resto del panel: lupa, botón de borrar y botón «Buscar».
+      var box = document.createElement('div');
+      box.className = 'cp-gb-searchbox cp-gb-tools-search';
+      box.setAttribute('role', 'search');
+      box.innerHTML = GB_SEARCH_ICON +
+        '<input type="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" data-no-dirty>' +
+        '<button type="button" class="cp-gb-search-clear" aria-label="Borrar búsqueda" hidden>&times;</button>' +
+        '<button type="button" class="cp-gb-search-btn">Buscar</button>';
+      input = box.querySelector('input');
+      searchClear = box.querySelector('.cp-gb-search-clear');
       input.placeholder = opts.search;
       input.setAttribute('aria-label', opts.search);
-      input.setAttribute('data-no-dirty', '');
-      input.autocomplete = 'off';
       input.value = st.q;
-      input.addEventListener('input', function () { st.q = input.value; apply(); });
-      bar.appendChild(input);
+      bar.appendChild(box);
+      gbBindSearchBox(input, function (text) { st.q = text; apply(); }, function () {
+        // Enter abre la primera fila visible si se puede abrir (igual que en Miembros).
+        var first = rows.filter(function (r) { return r.style.display !== 'none'; })[0];
+        var open = first && (first.matches('button.cp-gb-row') ? first : first.querySelector('button.cp-gb-row'));
+        if (open) open.click();
+      });
     }
     function addSelect(label, html, value, onChange) {
       var sel = document.createElement('select');
@@ -366,35 +482,40 @@
     clear.textContent = 'Limpiar';
     clear.addEventListener('click', function () {
       st.q = ''; st.col = -1; st.dir = 1; st.filters = {};
-      if (opts.search) input.value = '';
+      if (input) { input.value = ''; searchClear.hidden = true; }
       selects.forEach(function (s) { s.value = ''; });
       apply();
     });
     bar.appendChild(clear);
 
-    (opts.heads || []).forEach(function (th, i) {
-      if (!opts.cols[i] || opts.cols[i].sort === false) return;
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'cp-gb-th';
-      btn.textContent = opts.cols[i].label;
-      btn.addEventListener('click', function (e) {
-        e.stopPropagation();
-        if (st.col !== i) { st.col = i; st.dir = 1; }
+    // Encabezados ordenables: los <th> de una tabla (columna i) o la fila de encabezados de una lista.
+    var heads = (opts.heads || []).map(function (el, i) { return { el: el, col: i, label: opts.cols[i] && opts.cols[i].label }; });
+    if (opts.head) {
+      var cells = gbListHead(parent, opts.head);
+      opts.head.forEach(function (d, k) { if (d.col != null && cells[k]) heads.push({ el: cells[k], col: d.col, label: d.label }); });
+    }
+    heads = heads.filter(function (h) { return opts.cols[h.col] && opts.cols[h.col].sort !== false; });
+    heads.forEach(function (h) {
+      gbSortButton(h.el, h.label, function () {
+        if (st.col !== h.col) { st.col = h.col; st.dir = 1; }
         else if (st.dir === 1) st.dir = -1;
         else { st.col = -1; st.dir = 1; }
         apply();
       });
-      th.textContent = '';
-      th.appendChild(btn);
     });
 
     var none = document.createElement('p');
     none.className = 'cp-hint cp-gb-tools-none';
     none.textContent = 'Nada coincide con esa búsqueda o esos filtros.';
     var anchor = opts.before || host.firstChild;
-    anchor.parentNode.insertBefore(bar, anchor);
-    anchor.parentNode.insertBefore(none, anchor);
+    if (opts.bar) {
+      // Barra en su propia fila: el aviso va debajo de la lista, que queda primera (alineada con la columna vecina).
+      opts.bar.appendChild(bar);
+      anchor.parentNode.insertBefore(none, anchor.nextSibling);
+    } else {
+      anchor.parentNode.insertBefore(bar, anchor);
+      anchor.parentNode.insertBefore(none, anchor);
+    }
 
     function apply() {
       var words = gbNorm(st.q).split(/\s+/).filter(Boolean);
@@ -412,8 +533,8 @@
       none.style.display = shown ? 'none' : '';
       sortSel.value = st.col < 0 ? '' : st.col + ':' + st.dir;
       clear.hidden = !(st.q || st.col >= 0 || Object.keys(st.filters).some(function (k) { return st.filters[k]; }));
-      (opts.heads || []).forEach(function (th, i) {
-        if (opts.cols[i] && opts.cols[i].sort !== false) th.setAttribute('aria-sort', st.col !== i ? 'none' : (st.dir === 1 ? 'ascending' : 'descending'));
+      heads.forEach(function (h) {
+        h.el.setAttribute('aria-sort', st.col !== h.col ? 'none' : (st.dir === 1 ? 'ascending' : 'descending'));
       });
       if (opts.onApply) opts.onApply();
     }
@@ -462,6 +583,11 @@
       var box = wrap.querySelector('input');
       box.addEventListener('change', function () { set(i, box.checked); paint(); });
       return box;
+    });
+    // Las filas que no se pueden elegir (y el encabezado) reciben el mismo hueco para que las columnas cuadren.
+    var list = boxes.length ? boxes[0].closest('.cp-gb-pick').parentNode : null;
+    if (list) Array.prototype.slice.call(list.children).forEach(function (el) {
+      if (el.classList.contains('cp-gb-row') || el.classList.contains('cp-gb-head') || el.classList.contains('cp-check-row')) gbPickGap(el);
     });
     var bar = document.createElement('div');
     bar.className = 'cp-gb-pickbar';

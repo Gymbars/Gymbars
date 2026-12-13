@@ -136,13 +136,6 @@ test('gbPurgeSessions_ borra solo las vencidas', () => {
   assert.equal(g.props.has('CP_SESSION_dead-dead-dead-dead-dead-1'), false);
 });
 
-test('el secreto sale de Script Properties y, si falta, usa el histórico con aviso', () => {
-  const a = load({ props: { GOOGLE_AUTH_SHARED_SECRET: 'rotado' } });
-  assert.equal(a.ctx.gbAuthSecret_(), 'rotado');
-  const b = load();
-  assert.equal(b.ctx.gbAuthSecret_(), 'legacy-secret');
-  assert.ok(b.logs.some(l => l.type === 'seguridad'));
-});
 
 test('el registro solo apunta a funciones con nombre privado (termina en _)', () => {
   const src = readFileSync(join(CODE, 'Api.gs'), 'utf8') + readFileSync(join(CODE, 'Modules.gs'), 'utf8');
@@ -189,9 +182,8 @@ test('entorno: sin GB_ENV es producción; con GB_ENV=staging avisa al panel (la 
   assert.equal(typo.ctx.gbEnvironment_(), 'produccion', 'un valor desconocido nunca se toma por pruebas');
 });
 
-test('panel: el inicio de sesión le dice a la app de Google a qué implementación regresar (callback)', () => {
+test('panel: tras entrar con Google muestra el correo, el rol y el entorno', () => {
   const html = readFileSync(join(CODE, 'ConfigPanel', 'ConfigPanel.html'), 'utf8');
-  assert.match(html, /'&callback=' \+ encodeURIComponent\(CP_AUTH_CALLBACK_URL\)/);
   assert.match(html, /cpOnAccessGranted\(res\.email, res\.role, res\.entorno\)/);
   assert.match(html, /id="cp-env-banner"/);
 });

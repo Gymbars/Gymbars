@@ -52,7 +52,7 @@ Las crea **Gymbars → Crear pestañas faltantes** (no borra nada). Definidas en
    | Propiedad | Para qué |
    | --- | --- |
    | `GB_REPORT_BASE_URL` | URL del Web App (termina en `/exec`). **Obligatoria**: va dentro de los enlaces de boletas, reportes y carnets |
-   | `GOOGLE_AUTH_SHARED_SECRET` | Secreto del inicio de sesión (ver «Seguridad»). Recomendada |
+   | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Inicio de sesión con Google en el panel (ver DEPLOY.md). **Obligatorias** para entrar con Google |
    | `GB_WALLET_ISSUER_ID`, `GB_WALLET_SA` | Opcionales: pase de Google Wallet |
    | `GB_LINK_SECRET` | Se crea sola (firma de los enlaces de reportes) |
 
@@ -151,9 +151,9 @@ Un pase firmado de Apple requiere el Apple Developer Program y no está incluido
 * El Web App es público y se ejecuta como el propietario, por eso **ninguna función sensible es pública**:
   terminan en `_` y solo se llega a ellas con `gbApi(token, acción, args)`. Una prueba revisa que la lista de
   funciones públicas no crezca por accidente (`tools/tests/auth.test.mjs`).
-* **Rotar el secreto de inicio de sesión**: el valor antiguo está en el historial de git. Genera uno nuevo
-  (`openssl rand -hex 32`), guárdalo como propiedad `GOOGLE_AUTH_SHARED_SECRET` aquí y pégalo como
-  `SHARED_SECRET` en el proyecto `gymbars-auth` (en el editor de Apps Script, sin commitearlo).
+* El inicio de sesión con Google usa el cliente OAuth (DEPLOY.md). El secreto del cliente vive solo en las
+  propiedades del script, nunca en el repositorio. La antigua app `gymbars-auth` y su secreto compartido ya
+  no se usan: el valor viejo que quedó en el historial de git no abre nada.
 * `?api=data` solo publica el contenido del sitio web.
 
 ## Desarrollo y pruebas

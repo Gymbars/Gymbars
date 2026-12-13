@@ -140,7 +140,7 @@ algo que no pasó las verificaciones.
 «Continuar con Google» abre el selector de cuentas de Google. Google devuelve a la persona a la implementación
 (`/exec?code=…&state=…`) y el servidor canjea el código por el correo verificado (`cpCompleteGoogleOAuth_` en
 `code/ConfigPanel/ConfigPanelService.gs`); el acceso al panel lo sigue decidiendo `cpVerifyAdminAccess`.
-Mientras falten las propiedades de abajo, el botón sigue usando `gymbars-auth/`, así que se puede desplegar antes.
+Mientras falten las propiedades de abajo, el panel dice que el inicio de sesión con Google no está configurado.
 
 1. Google Cloud Console → **APIs y servicios → Clientes → Crear cliente** → tipo **Aplicación web**.
 2. En **URI de redireccionamiento autorizados** agrega la URL `/exec` de producción y la de pruebas, tal cual
@@ -151,4 +151,6 @@ Mientras falten las propiedades de abajo, el botón sigue usando `gymbars-auth/`
    * `GOOGLE_OAUTH_REDIRECT_URI` (opcional): solo para fijar una URL `/exec` distinta de la actual.
 4. **Pantalla de consentimiento (Branding):** nombre, logo, correo de soporte y dominios autorizados.
    Los permisos `openid` y `email` no son sensibles: no hace falta la verificación larga de Google.
-5. Prueba primero en staging y en un teléfono. Si algo falla, borra `GOOGLE_OAUTH_CLIENT_ID` y el botón vuelve a la app compañera.
+5. Prueba primero en staging y en un teléfono.
+
+La antigua app `gymbars-auth/` y la propiedad `GOOGLE_AUTH_SHARED_SECRET` ya no se usan: se pueden archivar y borrar.

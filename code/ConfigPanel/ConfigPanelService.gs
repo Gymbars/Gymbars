@@ -117,51 +117,6 @@ var CP_SITE_GROUPS_ = [
 // ============================================================
 
 
-/** Base64 URL-safe without padding. */
-function cpB64url_(data) {
-  return Utilities.base64EncodeWebSafe(data).replace(/=+$/, '');
-}
-
-/** Safe equals comparison. */
-function cpSafeEquals_(a, b) {
-  if (a.length !== b.length) return false;
-  var diff = 0;
-  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-function cpCompleteGoogleAuth_(payload, signature, nonce) {
-  var cache = CacheService.getScriptCache();
-  function fail(message) { return cpGoogleAuthFail_(cache, nonce, message); }
-
-  try {
-    if (!payload || !signature || !nonce) return fail('Solicitud inválida');
-    if (!/^[A-Za-z0-9-]{16,80}$/.test(nonce)) return fail('Solicitud inválida');
-
-    var expected = cpB64url_(Utilities.computeHmacSha256Signature(payload, gbAuthSecret_()));
-    if (!cpSafeEquals_(expected, String(signature))) return fail('Firma inválida');
-
-    var decoded = Utilities.newBlob(Utilities.base64DecodeWebSafe(payload)).getDataAsString();
-    var parts = decoded.split('|');
-    if (parts.length !== 3) return fail('Solicitud inválida');
-
-    var email = String(parts[0] || '').trim().toLowerCase();
-    var payloadNonce = String(parts[1] || '');
-    var expiry = parseInt(parts[2], 10);
-
-    if (payloadNonce !== nonce) return fail('Solicitud inválida');
-    if (!expiry || Date.now() > expiry) return fail('La verificación expiró, intenta de nuevo');
-
-    var usedKey = 'CP_GOOGLE_AUTH_USED_' + nonce;
-    var replay = cpGoogleAuthReplay_(cache, usedKey);
-    if (replay) return replay;
-    cache.put(usedKey, 'started', 600);
-
-    return cpGoogleAuthFinish_(cache, nonce, usedKey, email);
-  } catch (err) {
-    return fail('Error al verificar la cuenta: ' + (err && err.message ? err.message : err));
-  }
-}
 
 /** Stores a failed result for the panel tab, unless a successful one is already waiting. */
 function cpGoogleAuthFail_(cache, nonce, message) {
@@ -211,16 +166,14 @@ function cpGoogleAuthFinish_(cache, nonce, usedKey, email) {
   return { ok: true, success: true };
 }
 
-// ── Google sign-in with an OAuth client (preferred) ─────────────────────────
+// ── Google sign-in with an OAuth client ─────────────────────────────────────
 //
-// When the Script Properties GOOGLE_OAUTH_CLIENT_ID and
-// GOOGLE_OAUTH_CLIENT_SECRET are set, "Continuar con Google" opens Google's own
-// account picker instead of the gymbars-auth companion. Google sends the person
-// back to this web app (doGet with ?code=&state=), and the server exchanges the
-// code for the verified email. This avoids the companion's Apps Script
-// permission page (tiny on phones) and its problems with several Google
-// accounts signed in at once. Without those properties the companion keeps
-// working as before. Setup steps: DEPLOY.md.
+// The Script Properties GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET
+// hold the OAuth client. "Continuar con Google" opens Google's account picker;
+// Google sends the person back to this web app (a form POST with code and
+// state), and the server exchanges the code for the verified email. Without
+// those properties the panel says Google sign-in is not configured.
+// Setup steps: DEPLOY.md.
 
 var CP_GOOGLE_OAUTH_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 var CP_GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -250,7 +203,7 @@ function cpGoogleOAuthConfig_() {
  */
 function cpGoogleAuthStartUrl_() {
   var cfg = cpGoogleOAuthConfig_();
-  if (!cfg) return GOOGLE_AUTH_START_URL;
+  if (!cfg) return '';
   return CP_GOOGLE_OAUTH_AUTH_URL + '?' + [
     'client_id=' + encodeURIComponent(cfg.clientId),
     'redirect_uri=' + encodeURIComponent(cfg.redirectUri),
@@ -266,7 +219,7 @@ function cpGoogleAuthStartUrl_() {
 
 /** True when doGet received Google's answer to the sign-in request. */
 function cpIsGoogleOAuthCallback_(params) {
-  return !!(params && params.state && (params.code || params.error) && !params.googleAuth);
+  return !!(params && params.state && (params.code || params.error));
 }
 
 /** Reads the claims of an ID token received directly from Google's token endpoint. */
