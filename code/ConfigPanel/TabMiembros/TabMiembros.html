@@ -36,7 +36,7 @@
     <option value="estado_d">Estado Z–A</option>
   </select>
   <span class="cp-spacer"></span>
-  <button type="button" class="cp-btn cp-btn--primary" id="gb-m-new">Nuevo miembro</button>
+  <button type="button" class="cp-btn cp-btn--primary" id="gb-m-new" data-perm="miembros:edit">Nuevo miembro</button>
 </div>
 <div id="gb-m-summary" class="cp-gb-summary"></div>
 <div id="gb-m-list"></div>
@@ -126,7 +126,7 @@
     }).join('') + '</div>' +
     (result.items.length > shown.length
       ? '<p class="cp-hint" style="margin-top:8px">Mostrando ' + shown.length + ' de ' + result.items.length + '. Escribe más para afinar la búsqueda.</p>' : '');
-    if (gbIsAdmin()) gbPickRows(list, {
+    if (cpCan('miembros', 'full')) gbPickRows(list, {
       id: 'miembros', items: shown, rows: list.querySelectorAll('.cp-gb-row'),
       key: function (m) { return m.memberId; }, name: function (m) { return m.nombre; },
       options: [['Activo', 'Activar'], ['Inactivo', 'Marcar inactivos'], ['Suspendido', 'Suspender']].map(function (o) {
@@ -298,7 +298,7 @@
           ? '<button type="button" class="cp-btn" data-act="status" data-to="Inactivo">Marcar como inactivo</button>' +
             '<button type="button" class="cp-btn" data-act="status" data-to="Suspendido">Suspender</button>'
           : '<button type="button" class="cp-btn cp-btn--primary" data-act="status" data-to="Activo">Reactivar</button>') +
-        (admin ? '<span class="cp-spacer"></span><button type="button" class="cp-btn cp-btn--danger" data-act="delete">Eliminar</button>' : '') +
+        (cpCan('miembros', 'full') ? '<span class="cp-spacer"></span><button type="button" class="cp-btn cp-btn--danger" data-act="delete">Eliminar</button>' : '') +
       '</div>';
 
     open.modal.body.innerHTML =

@@ -182,8 +182,8 @@ test('entorno: sin GB_ENV es producción; con GB_ENV=staging avisa al panel (la 
   assert.equal(typo.ctx.gbEnvironment_(), 'produccion', 'un valor desconocido nunca se toma por pruebas');
 });
 
-test('panel: tras entrar con Google muestra el correo, el rol y el entorno', () => {
+test('panel: tras entrar con Google muestra el correo, el rol, los permisos y el entorno', () => {
   const html = readFileSync(join(CODE, 'ConfigPanel', 'ConfigPanel.html'), 'utf8');
-  assert.match(html, /cpOnAccessGranted\(res\.email, res\.role, res\.entorno\)/);
+  assert.match(html, /cpOnAccessGranted\(res\.email, res\.role, res\.entorno, res\.perms\)/);
   assert.match(html, /id="cp-env-banner"/);
 });

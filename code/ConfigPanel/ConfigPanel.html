@@ -143,6 +143,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Sistema</span><i class="cp-dot" aria-hidden="true"></i>
         </button>
+        <button type="button" class="cp-nav-item" data-tab="equipo" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Equipo</span><i class="cp-dot" aria-hidden="true"></i>
+        </button>
       </div>
 
       <div class="cp-rail-foot">
@@ -229,6 +233,9 @@
         </section>
         <section class="cp-pane" id="pane-sistema">
           <?!= include('ConfigPanel/TabSistema/TabSistema') ?>
+        </section>
+        <section class="cp-pane" id="pane-equipo">
+          <?!= include('ConfigPanel/TabEquipo/TabEquipo') ?>
         </section>
       </div>
     </main>
@@ -360,6 +367,11 @@
         subtitle: 'Comprobaciones, respaldos y actividad reciente.',
         save: '',
         role: 'admin'
+      },
+      equipo: {
+        title: 'Equipo',
+        subtitle: 'Quién entra al panel y qué puede ver y cambiar en cada sección.',
+        save: '', onShow: 'gbShowTeam'
       }
     };
 
@@ -454,7 +466,7 @@
           window.clearTimeout(gateTimer);
           if (res && res.authorized) {
             CP.pendingBoot = res.boot || null;
-            cpOnAccessGranted(res.email, res.role, res.entorno);
+            cpOnAccessGranted(res.email, res.role, res.entorno, res.perms);
           } else if (res && res.unauthorized) {
             cpSessionClear();
             cpShowGateUnauthorized(res.email, res.error);
@@ -471,10 +483,11 @@
         .cpVerifyAdminAccess(token, { bootTab: CP_START_TAB });
     }
 
-    function cpOnAccessGranted(email, role, entorno) {
+    function cpOnAccessGranted(email, role, entorno, perms) {
       var boot = CP.pendingBoot || null;
       CP.pendingBoot = null;
       CP.role = role || 'Admin';
+      CP.perms = perms || null;
       var banner = document.getElementById('cp-env-banner');
       if (banner) banner.hidden = entorno !== 'staging';
       if (entorno === 'staging') document.title = 'PRUEBAS · ' + document.title;
@@ -492,7 +505,7 @@
 
       cpApplyRole();
       var start = CP_START_TAB;
-      if (!CP_TABS[start] || (CP_TABS[start].role === 'admin' && CP.role !== 'Admin')) start = 'progreso';
+      if (!CP_TABS[start] || !cpCanTab(start)) start = cpFirstTab();
       CP_START_TAB = start;
 
       // Precarga desde la respuesta de arranque (1 sola llamada RPC en vez de 2–3).
@@ -501,7 +514,7 @@
           gbUpdateMessageBadge(boot.pendingCounts.Pendiente || 0);
           if (typeof gbViewSet === 'function') gbViewSet('badge', boot.pendingCounts.Pendiente || 0);
         }
-        if (boot.siteData && CP.role === 'Admin') {
+        if (boot.siteData) {
           CP.siteLoaded = true;
           cpApplyData(boot.siteData);
         } else if (boot.data && typeof gbPrimeBootTab === 'function') {
@@ -510,7 +523,7 @@
       }
 
       // Carga diferida: si entramos a una pestaña del sitio web sin boot.siteData, pedir cpGetData.
-      if (CP.role === 'Admin' && CP_SITE_TABS[start] && !CP.siteLoaded) {
+      if (CP_SITE_TABS[start] && !CP.siteLoaded) {
         cpLoadData(start);
       } else {
         cpSetBooting(true);
@@ -536,11 +549,46 @@
       });
     }
 
-    /** Oculta lo que el rol no puede usar (el servidor lo vuelve a verificar en cada llamada). */
+    // ---- Permisos por sección (Auth.gs). El servidor revisa cada acción; aquí solo se oculta lo que rechazaría. ----
+    var CP_PERM_LEVELS = ['none', 'view', 'edit', 'full'];
+
+    /** Sección de permisos de una pestaña (las del sitio web comparten «sitio»; Equipo pide «team»). */
+    function cpTabPerm(tab) {
+      if (tab === 'equipo') return 'team';
+      var site = { sitio: 1, imagenes: 1, carrusel: 1, caracteristicas: 1, programas: 1, horario: 1, redes: 1 };
+      return site[tab] ? 'sitio' : tab;
+    }
+
+    /** ¿Alcanza el permiso? cpCan('finanzas', 'full') · cpCan('secrets') · cpCan('team') */
+    function cpCan(key, level) {
+      var p = CP.perms;
+      if (!p) return CP.role === 'Admin';
+      if (key === 'secrets' || key === 'team') return !!p[key];
+      return CP_PERM_LEVELS.indexOf((p.tabs || {})[key] || 'none') >= CP_PERM_LEVELS.indexOf(level || 'view');
+    }
+
+    function cpCanTab(tab) { return cpCan(cpTabPerm(tab), 'view'); }
+
+    function cpFirstTab() {
+      var btn = Array.prototype.filter.call(document.querySelectorAll('.cp-nav-item[data-tab]'), function (b) { return cpCanTab(b.getAttribute('data-tab')); })[0];
+      return btn ? btn.getAttribute('data-tab') : 'progreso';
+    }
+
+    /** Oculta las secciones y botones que estos permisos no pueden usar. */
     function cpApplyRole() {
-      var isAdmin = CP.role === 'Admin';
-      Array.prototype.forEach.call(document.querySelectorAll('[data-role="admin"]'), function (el) {
-        el.hidden = !isAdmin;
+      Array.prototype.forEach.call(document.querySelectorAll('.cp-nav-item[data-tab]'), function (b) {
+        b.hidden = !cpCanTab(b.getAttribute('data-tab'));
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('.cp-nav-label'), function (label) {
+        var any = false;
+        for (var n = label.nextElementSibling; n && !n.classList.contains('cp-nav-label'); n = n.nextElementSibling) {
+          if (n.classList.contains('cp-nav-item') && !n.hidden) any = true;
+        }
+        label.hidden = !any;
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-perm]'), function (el) {
+        var parts = el.getAttribute('data-perm').split(':');
+        el.hidden = !cpCan(parts[0], parts[1]);
       });
     }
 
@@ -632,7 +680,7 @@
                 .withSuccessHandler(function (authRes) {
                   if (authRes && authRes.authorized) {
                     CP.pendingBoot = authRes.boot || null;
-                    cpOnAccessGranted(authRes.email, authRes.role, authRes.entorno);
+                    cpOnAccessGranted(authRes.email, authRes.role, authRes.entorno, authRes.perms);
                   } else if (authRes && authRes.unauthorized) {
                     cpShowGateUnauthorized(authRes.email, authRes.error);
                   } else {
@@ -846,7 +894,7 @@
      */
     function cpSwitchTab(tab, force) {
       if (!CP_TABS[tab]) return;
-      if (CP_TABS[tab].role === 'admin' && CP.role !== 'Admin') return;
+      if (!cpCanTab(tab)) return;
       if (!force && tab !== CP.tab && CP.dirty[CP.tab]) {
         var current = CP_TABS[CP.tab].title;
         gbAsk('Tienes cambios sin guardar en «' + current + '». ¿Salir de todos modos?', 'Salir sin guardar').then(function (yes) {

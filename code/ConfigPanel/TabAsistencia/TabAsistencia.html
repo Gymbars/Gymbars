@@ -213,7 +213,7 @@
           (already
             ? '<span class="cp-gb-chip is-ok">Miembro</span>'
             : '<button type="button" class="cp-btn cp-btn--small" data-v-member="1" data-name="' + cpEsc(x.nombre) + '" data-tel="' + cpEsc(x.telefono || '') + '">Hacer miembro</button>') +
-          (gbIsAdmin() ? '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rm-visitor="' + cpEsc(x.visitaId) + '">Quitar</button>' : '') +
+          (cpCan('asistencia', 'full') ? '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rm-visitor="' + cpEsc(x.visitaId) + '">Quitar</button>' : '') +
         '</div>' +
       '</div>';
     }).join('') + '</div>';

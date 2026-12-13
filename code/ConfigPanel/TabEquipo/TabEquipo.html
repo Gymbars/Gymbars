@@ -1,0 +1,175 @@
+<div class="cp-toolbar">
+  <span class="cp-spacer"></span>
+  <button type="button" class="cp-btn" id="gb-eq-refresh">Actualizar</button>
+  <button type="button" class="cp-btn cp-btn--primary" id="gb-eq-new">Nueva persona</button>
+</div>
+<p class="cp-gb-eq-note" id="gb-eq-note-empty" hidden>Mientras la lista esté vacía, el propietario y los editores de la hoja de cálculo entran como Admin. Al agregar la primera persona activa, solo entran el propietario y las personas de esta lista.</p>
+<div id="gb-eq-list"></div>
+
+<style>
+  .cp-gb-eq-note { margin: 0 0 14px; max-width: 72ch; font-size: 12.5px; line-height: 1.5; color: var(--cp-muted); }
+  .cp-gb-eq-note[hidden] { display: none; }
+  .cp-gb-eq-row { grid-template-columns: minmax(0, 1.2fr) 110px minmax(0, 2fr) 7.5rem; }
+  .cp-gb-eq-perms { width: 100%; border-collapse: collapse; }
+  .cp-gb-eq-perms th, .cp-gb-eq-perms td { padding: 5px 0; text-align: left; border-bottom: 1px solid var(--cp-line); font-size: 13px; }
+  .cp-gb-eq-perms th { font-weight: 500; padding-right: 12px; }
+  .cp-gb-eq-perms td { width: 55%; }
+  .cp-gb-eq-perms select { width: 100%; }
+  .cp-gb-eq-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+  .cp-gb-eq-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .cp-gb-eq-check input { width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--cp-navy); flex: none; }
+  .cp-gb-eq-check small { display: block; font-weight: 400; color: var(--cp-muted); }
+  .cp-gb-eq-custom[hidden] { display: none; }
+  @media (max-width: 900px) { .cp-gb-eq-row { grid-template-columns: minmax(0, 1fr) auto; } }
+</style>
+
+<script>
+  // ============================================================
+  // ===  Equipo: quién entra al panel y qué puede hacer  =======
+  // ============================================================
+  // Admin y Coach son plantillas con el acceso de siempre. «Personalizado» elige un nivel por sección.
+  // El servidor (Auth.gs) vuelve a comprobar cada acción: esto solo arma la lista y el formulario.
+
+  var GBEQ = { data: null };
+  var GB_EQ_LABELS = {
+    progreso: 'Progreso', miembros: 'Miembros', asistencia: 'Asistencia', mensajes: 'Mensajes', retos: 'Retos',
+    finanzas: 'Finanzas', ajustes: 'Ajustes', sitio: 'Sitio web', idiomas: 'Idiomas', sistema: 'Sistema'
+  };
+  var GB_EQ_LEVELS = { none: 'Sin acceso', view: 'Ver', edit: 'Editar', full: 'Completo' };
+
+  function gbShowTeam() {
+    if (GBEQ.data) gbRenderTeam_();
+    gbLoadTeam();
+  }
+
+  function gbLoadTeam() {
+    var list = document.getElementById('gb-eq-list');
+    if (!GBEQ.data) list.innerHTML = gbSkeleton(3);
+    gbCall('team.get', [], function (r) { GBEQ.data = r; gbRenderTeam_(); });
+  }
+
+  /** HTML, one text node per label so the panel's translator can match each one. */
+  function gbTeamSummary_(m) {
+    var span = function (t) { return '<span>' + cpEsc(t) + '</span>'; };
+    if (m.role !== 'Personalizado') return span(m.role === 'Admin' ? 'Todo el panel' : 'Progreso, miembros, asistencia, mensajes, retos y finanzas');
+    var on = GBEQ.data.keys.filter(function (k) { return m.tabs[k] && m.tabs[k] !== 'none'; });
+    if (!on.length) return span('Sin secciones');
+    return on.map(function (k) { return span(GB_EQ_LABELS[k]) + ': ' + span(GB_EQ_LEVELS[m.tabs[k]]); }).join(', ');
+  }
+
+  function gbRenderTeam_() {
+    var list = document.getElementById('gb-eq-list');
+    var members = GBEQ.data.members || [];
+    document.getElementById('gb-eq-note-empty').hidden = members.some(function (m) { return m.active; });
+    if (!members.length) {
+      list.innerHTML = '<div class="cp-empty"><strong>Todavía no hay personas en el equipo</strong>' +
+        '<p>Agrega a tus entrenadores y elige qué secciones pueden ver y cambiar.</p></div>';
+      return;
+    }
+    list.innerHTML = '<div class="cp-gb-list">' + members.map(function (m, i) {
+      var extras = [m.secrets ? 'Pagos y datos sensibles' : '', m.team ? 'Administra el equipo' : ''].filter(Boolean)
+        .map(function (t) { return '<span>' + cpEsc(t) + '</span>'; }).join(' · ');
+      return '<div class="cp-gb-row cp-gb-row--static cp-gb-eq-row">' +
+        '<div><div class="cp-gb-name">' + cpEsc(m.email) + '</div><div class="cp-gb-sub">' + cpEsc(m.role || 'Sin rol') + '</div></div>' +
+        '<div>' + gbEstadoChip(m.active ? 'Activo' : 'Inactivo') + '</div>' +
+        '<div><div class="cp-gb-sub" style="color:var(--cp-text);font-size:12.5px">' + gbTeamSummary_(m) + '</div>' +
+          (extras ? '<div class="cp-gb-sub">' + extras + '</div>' : '') + '</div>' +
+        '<div class="cp-gb-cell-end">' +
+          '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-eq-edit="' + i + '">Editar</button>' +
+          '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-eq-del="' + i + '">Quitar</button>' +
+        '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  function gbTeamSave_(members, done, fail) {
+    gbCall('team.save', [members], function (r) {
+      GBEQ.data = r;
+      gbRenderTeam_();
+      cpToast('Equipo guardado. Los cambios aplican de inmediato.', 'ok');
+      if (done) done();
+    }, { fail: function (m) { cpToast(m, 'error'); if (fail) fail(); } });
+  }
+
+  function gbTeamForm_(m) {
+    var d = GBEQ.data;
+    var tabs = (m && m.tabs) || {};
+    var role = (m && m.role) || 'Coach';
+    var rows = d.keys.map(function (k) {
+      return '<tr><th scope="row"><label for="gb-eq-l-' + k + '">' + cpEsc(GB_EQ_LABELS[k] || k) + '</label></th><td>' +
+        '<select class="cp-gb-select" id="gb-eq-l-' + k + '" data-eq-tab="' + k + '">' + d.levels.map(function (l) {
+          return '<option value="' + l + '"' + ((tabs[k] || 'none') === l ? ' selected' : '') + '>' + GB_EQ_LEVELS[l] + '</option>';
+        }).join('') + '</select></td></tr>';
+    }).join('');
+    return gbField({ name: 'email', label: 'Correo', type: 'email', value: m ? m.email : '', attrs: m ? 'readonly' : 'autocomplete="off"' }) +
+      gbField({ name: 'role', label: 'Permisos', type: 'select', value: role, options: [
+        ['Admin', 'Admin: todo el panel'], ['Coach', 'Coach: el día a día del gimnasio'], ['Personalizado', 'Personalizado: elijo por sección']] }) +
+      gbField({ name: 'active', label: 'Acceso', type: 'select', value: m && !m.active ? 'no' : 'si', options: [['si', 'Activo'], ['no', 'Pausado']] }) +
+      '<div class="cp-gb-field is-wide cp-gb-eq-custom" id="gb-eq-custom"' + (role === 'Personalizado' ? '' : ' hidden') + '>' +
+        '<label>Nivel por sección</label>' +
+        '<div class="cp-gb-eq-presets">' + ['none', 'view', 'edit', 'full'].map(function (l) {
+          return '<button type="button" class="cp-btn cp-btn--small" data-eq-all="' + l + '">' + (l === 'none' ? 'Ninguno' : l === 'view' ? 'Solo ver' : GB_EQ_LEVELS[l]) + '</button>';
+        }).join('') + '</div>' +
+        '<span class="cp-field-help">Ver: solo consulta. Editar: crear y modificar, sin borrar. Completo: también borrar y acciones masivas.</span>' +
+        '<table class="cp-gb-eq-perms"><tbody>' + rows + '</tbody></table>' +
+        '<label class="cp-gb-eq-check"><input type="checkbox" id="gb-eq-secrets"' + (m && m.secrets && role === 'Personalizado' ? ' checked' : '') + '><span>Pagos y datos sensibles' +
+          '<small>Registrar y anular pagos, ver montos, comprobantes y el DPI completo.</small></span></label>' +
+        '<label class="cp-gb-eq-check"><input type="checkbox" id="gb-eq-team"' + (m && m.team && role === 'Personalizado' ? ' checked' : '') + '><span>Administrar el equipo' +
+          '<small>Agregar personas y cambiar sus permisos.</small></span></label>' +
+      '</div>';
+  }
+
+  function gbOpenTeamMember_(index) {
+    var d = GBEQ.data;
+    var m = index == null ? null : d.members[index];
+    var modal = gbModal({
+      title: m ? 'Editar persona' : 'Nueva persona',
+      body: '<div class="cp-gb-form">' + gbTeamForm_(m) + '</div>',
+      foot: [{ label: 'Cancelar', onClick: function (h) { h.close(); } },
+        { label: 'Guardar', kind: 'primary', onClick: function (h) {
+          var f = gbFormData(h.body);
+          var email = String(f.email || '').trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { gbSetErrors(h.body, { email: 'Escribe un correo válido.' }); return; }
+          if (!m && d.members.some(function (x) { return x.email === email; })) { gbSetErrors(h.body, { email: 'Esa persona ya está en el equipo.' }); return; }
+          var member = { email: email, role: f.role, active: f.active !== 'no' };
+          if (f.role === 'Personalizado') {
+            member.tabs = {};
+            Array.prototype.forEach.call(h.body.querySelectorAll('[data-eq-tab]'), function (s) { member.tabs[s.getAttribute('data-eq-tab')] = s.value; });
+            member.secrets = h.body.querySelector('#gb-eq-secrets').checked;
+            member.team = h.body.querySelector('#gb-eq-team').checked;
+          }
+          var others = d.members.filter(function (x) { return x.email !== (m ? m.email : email); }).map(gbTeamPayload_);
+          h.busy(true);
+          gbTeamSave_(others.concat([member]), function () { h.close(); }, function () { h.busy(false); });
+        } }]
+    });
+    modal.body.addEventListener('change', function (e) {
+      if (e.target.name === 'role') modal.body.querySelector('#gb-eq-custom').hidden = e.target.value !== 'Personalizado';
+    });
+    modal.body.addEventListener('click', function (e) {
+      var all = e.target.closest('[data-eq-all]');
+      if (!all) return;
+      Array.prototype.forEach.call(modal.body.querySelectorAll('[data-eq-tab]'), function (s) { s.value = all.getAttribute('data-eq-all'); });
+    });
+  }
+
+  /** Lo que se envía al servidor por cada persona (los permisos solo cuentan en «Personalizado»). */
+  function gbTeamPayload_(x) {
+    var out = { email: x.email, role: x.role, active: x.active };
+    if (x.role === 'Personalizado') { out.tabs = x.tabs; out.secrets = x.secrets; out.team = x.team; }
+    return out;
+  }
+
+  document.getElementById('gb-eq-refresh').addEventListener('click', gbLoadTeam);
+  document.getElementById('gb-eq-new').addEventListener('click', function () { if (GBEQ.data) gbOpenTeamMember_(null); });
+  document.getElementById('gb-eq-list').addEventListener('click', function (e) {
+    var edit = e.target.closest('[data-eq-edit]');
+    if (edit) { gbOpenTeamMember_(Number(edit.getAttribute('data-eq-edit'))); return; }
+    var del = e.target.closest('[data-eq-del]');
+    if (!del) return;
+    var m = GBEQ.data.members[Number(del.getAttribute('data-eq-del'))];
+    gbAsk('¿Quitar a ' + m.email + ' del equipo? Perderá el acceso al panel de inmediato.', 'Quitar').then(function (yes) {
+      if (!yes) return;
+      gbTeamSave_(GBEQ.data.members.filter(function (x) { return x.email !== m.email; }).map(gbTeamPayload_));
+    });
+  });
+</script>

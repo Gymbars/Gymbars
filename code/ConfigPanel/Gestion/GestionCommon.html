@@ -12,7 +12,8 @@
     modals: []
   };
 
-  function gbIsAdmin() { return CP.role === 'Admin'; }
+  /** ¿Ve pagos, montos y el DPI completo? (Admin sí, Coach no; en «Personalizado», según su permiso). */
+  function gbIsAdmin() { return cpCan('secrets'); }
 
   /**
    * Acciones que solo LEEN: muestran la barra de carga pero no bloquean nada.
@@ -24,7 +25,7 @@
     'settings.overview': 1,
     'templates.list': 1, 'evaluations.catalog': 1, 'measurements.prefill': 1, 'wallet.carnet': 1,
     'rankings.attendance': 1, 'challenges.list': 1, 'challenges.get': 1, 'dropins.people': 1,
-    'finances.overview': 1, 'products.list': 1
+    'finances.overview': 1, 'products.list': 1, 'team.get': 1
   };
 
   /**
