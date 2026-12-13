@@ -332,9 +332,14 @@
           return;
         }
         // Los carnets son oscuros sobre claro: se prueba invertido solo 1 de cada 4 veces (attemptBoth duplicaba el trabajo).
+        // No usar 'onlyInvert': jsQR 1.4 no genera la imagen invertida en ese modo y falla («reading 'height'»).
+        // 'invertFirst' prueba la invertida y luego la normal (solo en 1 de cada 4 cuadros).
         reader.tick++;
-        var found = window.jsQR(ctx.getImageData(0, 0, geo.out, geo.out).data, geo.out, geo.out,
-          { inversionAttempts: reader.tick % 4 === 0 ? 'onlyInvert' : 'dontInvert' });
+        var found = null;
+        try {
+          found = window.jsQR(ctx.getImageData(0, 0, geo.out, geo.out).data, geo.out, geo.out,
+            { inversionAttempts: reader.tick % 4 === 0 ? 'invertFirst' : 'dontInvert' });
+        } catch (_) { found = null; }                        // un cuadro que la librería no puede leer se salta, no detiene el escáner
         pace(t0);
         if (found && found.data) {
           var l = found.location;
