@@ -339,7 +339,11 @@
     var sample = list.querySelector('.cp-gb-row:not(.cp-gb-head), .cp-check-row:not(.cp-gb-head)');
     if (!sample) return [];
     var head = document.createElement('div');
-    head.className = sample.className.split(/\s+/).filter(function (c) { return c && !/^is-/.test(c); }).join(' ') + ' cp-gb-head';
+    // Copia las clases de la fila (su rejilla) menos cp-gb-row: el encabezado no es una fila de datos, así no lo
+    // encuentran los selectores de filas (clics, conteos, pruebas). El CSS le da la misma rejilla con .cp-gb-head.
+    head.className = sample.className.split(/\s+/).filter(function (c) {
+      return c && !/^is-/.test(c) && c !== 'cp-gb-row' && c !== 'cp-gb-row--static';
+    }).join(' ') + ' cp-gb-head';
     head.style.gridTemplateColumns = sample.style.gridTemplateColumns;
     var cells = defs.map(function (d) {
       var cell = document.createElement('div');
@@ -504,9 +508,14 @@
     none.className = 'cp-hint cp-gb-tools-none';
     none.textContent = 'Nada coincide con esa búsqueda o esos filtros.';
     var anchor = opts.before || host.firstChild;
-    if (opts.bar) opts.bar.appendChild(bar);
-    else anchor.parentNode.insertBefore(bar, anchor);
-    anchor.parentNode.insertBefore(none, anchor);
+    if (opts.bar) {
+      // Barra en su propia fila: el aviso va debajo de la lista, que queda primera (alineada con la columna vecina).
+      opts.bar.appendChild(bar);
+      anchor.parentNode.insertBefore(none, anchor.nextSibling);
+    } else {
+      anchor.parentNode.insertBefore(bar, anchor);
+      anchor.parentNode.insertBefore(none, anchor);
+    }
 
     function apply() {
       var words = gbNorm(st.q).split(/\s+/).filter(Boolean);
@@ -578,7 +587,7 @@
     // Las filas que no se pueden elegir (y el encabezado) reciben el mismo hueco para que las columnas cuadren.
     var list = boxes.length ? boxes[0].closest('.cp-gb-pick').parentNode : null;
     if (list) Array.prototype.slice.call(list.children).forEach(function (el) {
-      if (el.classList.contains('cp-gb-row') || el.classList.contains('cp-check-row')) gbPickGap(el);
+      if (el.classList.contains('cp-gb-row') || el.classList.contains('cp-gb-head') || el.classList.contains('cp-check-row')) gbPickGap(el);
     });
     var bar = document.createElement('div');
     bar.className = 'cp-gb-pickbar';

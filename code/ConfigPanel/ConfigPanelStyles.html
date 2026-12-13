@@ -2233,7 +2233,8 @@
     border-radius: var(--cp-radius);
     overflow: hidden;
   }
-  .cp-gb-row {
+  .cp-gb-row,
+  .cp-gb-head:where(:not(.cp-check-row)) {
     display: grid;
     /* Sin columnas «auto»: cada fila es su propia rejilla y una columna auto mide distinto en cada fila
        (con chip o vacía), lo que corría las demás columnas. Con anchos fijos todas las filas cuadran. */
@@ -2272,14 +2273,13 @@
   .cp-gb-row .cp-gb-chip { white-space: normal; text-align: left; }
 
   /* Encabezados de columnas de las listas (misma rejilla que las filas; se ordena al tocarlos) */
-  .cp-gb-row.cp-gb-head,
-  .cp-gb-row.cp-gb-head:hover,
+  .cp-gb-head:where(:not(.cp-check-row)),
   .cp-gb-pick--head {
     background: var(--cp-surface-soft);
     cursor: default;
   }
-  .cp-gb-row.cp-gb-head,
-  .cp-check-row.cp-gb-head {
+  .cp-gb-head {
+    border-top: 0;
     padding-top: 8px;
     padding-bottom: 8px;
     font-size: 11px;
