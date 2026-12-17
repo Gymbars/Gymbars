@@ -147,8 +147,26 @@ test('only getI18n can be called from the browser', () => {
   assert.deepEqual(names, ['getI18n']);
 });
 
-test('the tablet uses the same engine', () => {
+test('the tablet uses the same engine', t => {
+  const tablet = path.join(ROOT, '../../gymbars-checkin/i18n.js');
+  if (!fs.existsSync(tablet)) return t.skip('sibling gymbars-checkin repo not present');
   const engine = /<script>\n([\s\S]*?)<\/script>/.exec(read('I18n/I18n.html'))[1].replace(/^  /gm, '');
-  const copy = fs.readFileSync(path.join(ROOT, '../checkin/i18n.js'), 'utf8');
+  const copy = fs.readFileSync(tablet, 'utf8');
   assert.equal(copy.slice(copy.indexOf('\n') + 1), engine);
+});
+
+test('attendance and ranking labels translate cleanly into English', () => {
+  const { ctx } = load();
+  const d = plain(ctx.getI18n('site', 'en'));
+  assert.equal(d['Asistencia'], 'Attendance');
+  assert.equal(d['Ranking de asistencia'], 'Attendance ranking');
+  assert.equal(d['Sin visitas registradas'], 'No visits recorded');
+  assert.equal(d['Sin asistencia en {}'], 'No attendance in {}');
+  assert.equal(d['Última visita {}'], 'Last visit {}');
+  assert.equal(d['· {} visita en 30 días'], '· {} visit in 30 days');
+  assert.equal(d['· {} visitas en 30 días'], '· {} visits in 30 days');
+  assert.equal(d['· {} día en {}'], '· {} day in {}');
+  assert.equal(d['· {} días en {}'], '· {} days in {}');
+  assert.equal(d['#{} · {} día en {}'], '#{} · {} day in {}');
+  assert.equal(d['#{} · {} días en {}'], '#{} · {} days in {}');
 });

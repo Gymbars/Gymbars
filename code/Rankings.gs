@@ -273,12 +273,17 @@ function gbChallengeRemoveScore_(puntajeId) {
 // ===  Ranking de un miembro (para su ficha)  ================
 // ============================================================
 
+/** Puesto de un miembro en el ranking de asistencia del mes actual (sin leer retos). */
+function gbMemberAttendanceRank_(memberId, attendance, names) {
+  var att = gbAttendanceRanking_(attendance || null, names || null, 0);
+  var mine = att.items.filter(function (r) { return r.memberId === memberId; })[0];
+  return { mes: att.mes, total: att.items.length, posicion: mine ? mine.posicion : '', dias: mine ? mine.dias : 0 };
+}
+
 function gbMemberRanking_(memberId) {
   var names = gbMemberNames_();
-  var att = gbAttendanceRanking_(null, names, 0);
-  var mine = att.items.filter(function (r) { return r.memberId === memberId; })[0];
   var out = {
-    asistencia: { mes: att.mes, total: att.items.length, posicion: mine ? mine.posicion : '', dias: mine ? mine.dias : 0 },
+    asistencia: gbMemberAttendanceRank_(memberId, null, names),
     retos: []
   };
   var byChallenge = gbScoresByChallenge_();

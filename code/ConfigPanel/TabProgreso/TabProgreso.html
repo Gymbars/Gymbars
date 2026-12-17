@@ -108,7 +108,7 @@
     if (hiddenInfo.cantidad > 0) {
       stale = '<div class="cp-gb-note">' + hiddenInfo.cantidad + (hiddenInfo.cantidad === 1 ? ' miembro lleva' : ' miembros llevan') +
         ' más de ' + hiddenInfo.dias + ' días sin actividad (pagos, visitas ni medidas) y no aparecen en esta lista. ' +
-        (gbIsAdmin() ? '<button type="button" class="cp-btn cp-btn--small" id="gb-p-archive" style="margin-left:6px">Archivar como inactivos</button> ' : '') +
+        (cpCan('progreso', 'full') ? '<button type="button" class="cp-btn cp-btn--small" id="gb-p-archive" style="margin-left:6px">Archivar como inactivos</button> ' : '') +
         '<span class="cp-hint">Se reactivan solos al registrarles un pago. Los días se cambian en Ajustes.</span></div>';
     }
 

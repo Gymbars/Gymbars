@@ -13,7 +13,7 @@
   </select>
   <span class="cp-spacer"></span>
   <button type="button" class="cp-btn" id="gb-rt-refresh">Actualizar</button>
-  <button type="button" class="cp-btn cp-btn--primary" id="gb-rt-new">Nuevo reto</button>
+  <button type="button" class="cp-btn cp-btn--primary" id="gb-rt-new" data-perm="retos:edit">Nuevo reto</button>
 </div>
 <div id="gb-rt-list"></div>
 
@@ -241,7 +241,7 @@
           (c.estado === 'Activo'
             ? '<button type="button" class="cp-btn" data-rt-act="status" data-to="Cerrado">Cerrar reto</button>'
             : '<button type="button" class="cp-btn" data-rt-act="status" data-to="Activo">Reabrir</button>') +
-          (admin ? '<span class="cp-spacer"></span><button type="button" class="cp-btn cp-btn--danger" data-rt-act="delete">Eliminar</button>' : '') +
+          (cpCan('retos', 'full') ? '<span class="cp-spacer"></span><button type="button" class="cp-btn cp-btn--danger" data-rt-act="delete">Eliminar</button>' : '') +
         '</div>' +
         '<div class="cp-gb-section"><div class="cp-gb-section-head"><h3>Ranking (' + d.ranking.length + ')</h3></div>' +
           gbRankList(d.ranking, gbChallengeValue(c), { reward: gbChallengeReward(c), empty: 'Todavía no hay puntajes.' }) + '</div>' +

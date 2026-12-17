@@ -300,9 +300,15 @@ function gbScan_(p) {
 
   var result = gbAttendanceRecord_(member, 'QR', device.DispositivoID, false);
   gbUpdate_('devices', device.DispositivoID, { UltimoUso: new Date() });
+  var ranking = null;
+  try {
+    var r = gbMemberAttendanceRank_(member.MemberID);
+    if (r && r.posicion) ranking = { posicion: r.posicion, dias: r.dias, mes: r.mes };
+  } catch (_) {}
   return {
     ok: true, status: result.status, nombre: firstName,
     pago: { code: result.pago.code, label: result.pago.label },
-    hora: gbHourText_(result.record ? result.record.FechaHora : result.at)
+    hora: gbHourText_(result.record ? result.record.FechaHora : result.at),
+    ranking: ranking
   };
 }

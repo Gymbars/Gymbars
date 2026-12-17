@@ -11,15 +11,27 @@
  *      sesión y el rol en cada llamada.
  *
  * Roles (pestaña "Usuarios": Email | Rol | Activo):
- *   Admin  Todo: sitio web, miembros, pagos, mensajes, dispositivos, usuarios.
- *   Coach  Miembros, medidas, evaluaciones, asistencia, mensajes, progreso.
+ *   Admin          Todo: sitio web, miembros, pagos, mensajes, dispositivos, usuarios.
+ *   Coach          Miembros, medidas, evaluaciones, asistencia, mensajes, progreso, finanzas.
+ *   Personalizado  Un nivel por sección (ver, editar, completo), guardado en la propiedad
+ *                  del script GB_TEAM_PERMS (no en la hoja: quien edite la hoja no puede darse más permisos).
+ *
+ * Admin y Coach son plantillas de permisos que dan exactamente el acceso de siempre
+ * (gbPresetPerms_). Cada acción del panel declara la sección y el nivel que necesita
+ * (gbActionPerms_ en Api.gs). El equipo se administra desde Sistema → Equipo.
  *
  * El propietario de la hoja siempre es Admin. Mientras la pestaña "Usuarios" no
  * tenga filas activas, los editores de la hoja son Admin (compatibilidad con el
  * comportamiento anterior). Los LECTORES de la hoja ya no tienen acceso.
  */
 
-var GB_ROLES = { ADMIN: 'Admin', COACH: 'Coach' };
+var GB_ROLES = { ADMIN: 'Admin', COACH: 'Coach', CUSTOM: 'Personalizado' };
+
+/** Secciones con permiso propio (las pestañas del sitio web comparten «sitio»). */
+var GB_PERM_KEYS = ['progreso', 'miembros', 'asistencia', 'mensajes', 'retos', 'finanzas', 'ajustes', 'sitio', 'idiomas', 'sistema'];
+/** none: oculta · view: consultar · edit: crear y modificar · full: también borrar y acciones masivas. */
+var GB_PERM_LEVELS = ['none', 'view', 'edit', 'full'];
+var GB_TEAM_PERMS_PROP = 'GB_TEAM_PERMS';
 
 /** Prefijo de las sesiones guardadas en Script Properties. */
 var GB_SESSION_PREFIX = 'CP_SESSION_';
@@ -65,6 +77,7 @@ function gbNormRole_(value) {
   var v = String(value == null ? '' : value).trim().toLowerCase();
   if (v === 'admin' || v === 'administrador') return GB_ROLES.ADMIN;
   if (v === 'coach' || v === 'entrenador') return GB_ROLES.COACH;
+  if (v === 'personalizado' || v === 'custom') return GB_ROLES.CUSTOM;
   return '';
 }
 
@@ -93,14 +106,18 @@ function gbResolveRole_(email) {
   if (!email) return '';
 
   var cache = CacheService.getScriptCache();
-  var key = 'GB_ROLE_' + Utilities.base64EncodeWebSafe(
-    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email)).substring(0, 24);
+  var key = gbRoleCacheKey_(email);
   var cached = cache.get(key);
   if (cached !== null) return cached === '-' ? '' : cached;
 
   var role = gbResolveRoleUncached_(email);
   cache.put(key, role || '-', 300);
   return role;
+}
+
+function gbRoleCacheKey_(email) {
+  return 'GB_ROLE_' + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, gbNormEmail_(email))).substring(0, 24);
 }
 
 function gbResolveRoleUncached_(email) {
@@ -136,6 +153,171 @@ function gbResolveRoleUncached_(email) {
 
 
 // ============================================================
+// ===  Permisos por sección  =================================
+// ============================================================
+
+/** Permisos de Admin y Coach: exactamente el acceso que tenían antes de los permisos por sección. */
+function gbPresetPerms_(role) {
+  var tabs = {};
+  GB_PERM_KEYS.forEach(function (k) { tabs[k] = 'none'; });
+  if (role === GB_ROLES.ADMIN) {
+    GB_PERM_KEYS.forEach(function (k) { tabs[k] = 'full'; });
+    return { tabs: tabs, secrets: true, team: true };
+  }
+  if (role === GB_ROLES.COACH) {
+    ['progreso', 'miembros', 'asistencia', 'mensajes', 'retos'].forEach(function (k) { tabs[k] = 'edit'; });
+    tabs.finanzas = 'full'; // hoy un Coach registra y borra ventas, gastos y productos
+    return { tabs: tabs, secrets: false, team: false };
+  }
+  return null;
+}
+
+/** Permisos limpios: lo desconocido queda sin acceso. */
+function gbNormPerms_(p) {
+  p = p || {};
+  var src = p.tabs && typeof p.tabs === 'object' ? p.tabs : {};
+  var tabs = {};
+  GB_PERM_KEYS.forEach(function (k) {
+    var level = String(src[k] || 'none');
+    tabs[k] = GB_PERM_LEVELS.indexOf(level) === -1 ? 'none' : level;
+  });
+  return { tabs: tabs, secrets: p.secrets === true, team: p.team === true };
+}
+
+/** Permisos personalizados guardados ({correo: permisos}); null si el valor está dañado. */
+function gbCustomPermsAll_() {
+  var raw = '';
+  try { raw = String(PropertiesService.getScriptProperties().getProperty(GB_TEAM_PERMS_PROP) || ''); } catch (_) {}
+  if (!raw) return {};
+  try {
+    var data = JSON.parse(raw);
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch (e) {
+    gbWarnOnce_('team-perms', 'GB_TEAM_PERMS no es JSON válido: los usuarios «Personalizado» no tienen acceso hasta guardar el equipo de nuevo.');
+    return null;
+  }
+}
+
+/** Permisos de un correo según su rol (null = sin acceso). */
+function gbPermsFor_(email, role) {
+  if (role === GB_ROLES.ADMIN || role === GB_ROLES.COACH) return gbPresetPerms_(role);
+  if (role === GB_ROLES.CUSTOM) {
+    var all = gbCustomPermsAll_();
+    var mine = all && all[gbNormEmail_(email)];
+    return mine ? gbNormPerms_(mine) : null;
+  }
+  return null;
+}
+
+function gbLevelRank_(level) {
+  var i = GB_PERM_LEVELS.indexOf(String(level || 'none'));
+  return i < 0 ? 0 : i;
+}
+
+/**
+ * ¿Alcanzan los permisos para `spec`?
+ *   'seccion:nivel' · [varias, basta una] · 'any' (cualquier usuario del panel) · 'secrets' · 'team' · 'owner'
+ */
+function gbPermAllows_(perms, spec) {
+  if (!perms) return false;
+  if (Array.isArray(spec)) return spec.some(function (s) { return gbPermAllows_(perms, s); });
+  spec = String(spec || 'owner');
+  if (spec === 'any') return true;
+  if (spec === 'owner') return false;
+  if (spec === 'secrets') return !!perms.secrets;
+  if (spec === 'team') return !!perms.team;
+  var parts = spec.split(':');
+  var need = gbLevelRank_(parts[1]);
+  return need > 0 && gbLevelRank_(perms.tabs && perms.tabs[parts[0]]) >= need;
+}
+
+/** Lanza PERM: si la acción no está permitida. Una acción sin permiso declarado no la puede usar nadie. */
+function gbAssertAllowed_(perms, action, role) {
+  var map = gbActionPerms_();
+  var spec = Object.prototype.hasOwnProperty.call(map, action) ? map[action] : 'owner';
+  if (!gbPermAllows_(perms, spec)) {
+    throw new Error('PERM: Tu rol (' + (role || 'sin rol') + ') no tiene permiso para esta acción.');
+  }
+}
+
+
+// ============================================================
+// ===  Equipo (Sistema → Equipo)  ============================
+// ============================================================
+
+/** Personas de la pestaña "Usuarios" con sus permisos. */
+function gbTeamGet_() {
+  var custom = gbCustomPermsAll_() || {};
+  var members = gbUsuarios_().map(function (r) {
+    var perms = r.role === GB_ROLES.CUSTOM ? gbNormPerms_(custom[r.email]) : (gbPresetPerms_(r.role) || gbNormPerms_(null));
+    return { email: r.email, role: r.role || '', active: r.active, tabs: perms.tabs, secrets: perms.secrets, team: perms.team };
+  });
+  return { ok: true, members: members, keys: GB_PERM_KEYS, levels: GB_PERM_LEVELS, presets: {
+    Admin: gbPresetPerms_(GB_ROLES.ADMIN), Coach: gbPresetPerms_(GB_ROLES.COACH) }, me: gbCtx_().email || '' };
+}
+
+/**
+ * Reemplaza el equipo: escribe Email | Rol | Activo en "Usuarios" y los permisos personalizados en
+ * GB_TEAM_PERMS. No deja que quien guarda se quite a sí mismo el permiso de Equipo (salvo el propietario).
+ */
+function gbTeamSave_(members) {
+  if (!Array.isArray(members)) throw new Error('Lista de equipo no válida.');
+  if (members.length > 100) throw new Error('El equipo admite como máximo 100 personas.');
+  var seen = {};
+  var custom = {};
+  var rows = [];
+  var clean = [];
+  members.forEach(function (m) {
+    m = m || {};
+    var email = gbNormEmail_(m.email);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Correo no válido: ' + String(m.email || '').substring(0, 80));
+    if (seen[email]) return;
+    seen[email] = true;
+    var role = gbNormRole_(m.role);
+    if (!role) throw new Error('Rol no válido para ' + email + '.');
+    var active = m.active !== false;
+    if (role === GB_ROLES.CUSTOM) custom[email] = gbNormPerms_(m);
+    rows.push([email, role, active ? 'Sí' : 'No']);
+    clean.push({ email: email, role: role, active: active });
+  });
+
+  var me = gbNormEmail_(gbCtx_().email);
+  var isOwner = false;
+  try { var owner = ss_().getOwner(); isOwner = !!owner && gbNormEmail_(owner.getEmail()) === me; } catch (_) {}
+  if (!isOwner) {
+    var mine = clean.filter(function (c) { return c.email === me && c.active; })[0];
+    var minePerms = mine ? (mine.role === GB_ROLES.CUSTOM ? custom[me] : gbPresetPerms_(mine.role)) : null;
+    if (!minePerms || !minePerms.team) {
+      throw new Error('No puedes quitarte a ti mismo el permiso de Equipo. Pídeselo al propietario de la hoja.');
+    }
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  var before = gbUsuarios_().map(function (r) { return r.email; });
+  try {
+    var ss = ss_();
+    var sheet = ss.getSheetByName('Usuarios') || ss.insertSheet('Usuarios');
+    if (sheet.getLastRow() < 1) sheet.getRange(1, 1, 1, 3).setValues([['Email', 'Rol', 'Activo']]);
+    if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, 3).clearContent();
+    if (rows.length) sheet.getRange(2, 1, rows.length, 3).setValues(rows);
+    PropertiesService.getScriptProperties().setProperty(GB_TEAM_PERMS_PROP, JSON.stringify(custom));
+  } finally {
+    lock.releaseLock();
+  }
+  // Los roles se guardan 5 min en caché: se borran para que el cambio aplique ya.
+  try {
+    var cache = CacheService.getScriptCache();
+    before.concat(clean.map(function (c) { return c.email; })).forEach(function (e) { cache.remove(gbRoleCacheKey_(e)); });
+  } catch (_) {}
+  try {
+    log_('equipo', 'INFO', 'Equipo actualizado por ' + (me || 'propietario') + ': ' + rows.length + ' persona(s).');
+  } catch (_) {}
+  return gbTeamGet_();
+}
+
+
+// ============================================================
 // ===  Sesión  ===============================================
 // ============================================================
 
@@ -149,10 +331,22 @@ function gbSessionCacheKey_(token) {
  * Valida al usuario de la llamada actual.
  *
  * @param {string} [token] Token de sesión (Google Sign-In).
- * @return {{ok:boolean, email?:string, role?:string, method?:string,
+ * @return {{ok:boolean, email?:string, role?:string, perms?:Object, method?:string,
  *           needLogin?:boolean, unauthorized?:boolean, error?:string}}
  */
 function gbAuth_(token) {
+  var a = gbAuthRole_(token);
+  if (!a.ok) return a;
+  a.perms = gbPermsFor_(a.email, a.role);
+  if (!a.perms) {
+    return { ok: false, unauthorized: true, email: a.email,
+      error: 'La cuenta ' + a.email + ' no tiene permisos asignados. Pide al administrador que los revise en Sistema → Equipo.' };
+  }
+  return a;
+}
+
+/** Correo y rol de la llamada actual (sin permisos). */
+function gbAuthRole_(token) {
   // 1. Usuario activo de Google (diálogo dentro de la hoja o mismo dominio).
   try {
     var activeEmail = gbNormEmail_(Session.getActiveUser().getEmail());
@@ -257,7 +451,7 @@ function cpVerifyAdminAccess(token, opts) {
   var runner = function () {
     var a = gbAuth_(token);
     if (a.ok) {
-      var res = { success: true, authorized: true, email: a.email, role: a.role, method: a.method, entorno: gbEnvironment_(), adminUrl: gbAdminUrl_() };
+      var res = { success: true, authorized: true, email: a.email, role: a.role, perms: a.perms, method: a.method, entorno: gbEnvironment_(), adminUrl: gbAdminUrl_() };
       if (opts && typeof opts === 'object' && opts.bootTab) {
         res.boot = gbBuildBootPayload_(a, String(opts.bootTab));
       }
@@ -271,19 +465,28 @@ function cpVerifyAdminAccess(token, opts) {
   return typeof gbWithRequestCache_ === 'function' ? gbWithRequestCache_(runner) : runner();
 }
 
+/** Sección de permisos de una pestaña del panel (las del sitio web comparten «sitio»). */
+function gbTabPerm_(tab) {
+  var site = { sitio: 1, imagenes: 1, carrusel: 1, caracteristicas: 1, programas: 1, horario: 1, redes: 1 };
+  return site[tab] ? 'sitio' : String(tab || '');
+}
+
 /** Construye los datos iniciales del panel dentro del mismo RPC de verificación de acceso. */
 function gbBuildBootPayload_(auth, requestedTab) {
   var siteTabs = { sitio: 1, imagenes: 1, carrusel: 1, caracteristicas: 1, programas: 1, horario: 1, redes: 1, sistema: 1 };
-  var adminTabs = { finanzas: 1, ajustes: 1 };
+  var perms = auth.perms || gbPermsFor_(auth.email, auth.role);
+  var canView = function (t) { return gbPermAllows_(perms, gbTabPerm_(t) + ':view'); };
   var tab = requestedTab || 'progreso';
-  var isAdmin = auth.role === GB_ROLES.ADMIN;
-  if (!isAdmin && (siteTabs[tab] || adminTabs[tab])) tab = 'progreso';
+  if (!canView(tab)) {
+    var order = ['progreso', 'miembros', 'asistencia', 'retos', 'finanzas', 'mensajes', 'ajustes', 'sitio', 'idiomas', 'sistema'];
+    tab = order.filter(canView)[0] || 'progreso';
+  }
 
   var prevCtx = GB_CTX_;
-  GB_CTX_ = { email: auth.email, role: auth.role, method: auth.method };
+  GB_CTX_ = { email: auth.email, role: auth.role, perms: perms, method: auth.method };
   try {
     var out = { tab: tab };
-    if (siteTabs[tab] && isAdmin && typeof cpGetData_ === 'function') {
+    if (siteTabs[tab] && typeof cpGetData_ === 'function') {
       out.siteData = cpGetData_();
       return out;
     }
@@ -293,16 +496,16 @@ function gbBuildBootPayload_(auth, requestedTab) {
       out.data = gbMembersSearch_('', {});
     } else if (tab === 'asistencia' && typeof gbAttendanceToday_ === 'function') {
       out.data = gbAttendanceToday_();
-    } else if (tab === 'finanzas' && isAdmin && typeof gbFinancesOverview_ === 'function') {
+    } else if (tab === 'finanzas' && typeof gbFinancesOverview_ === 'function') {
       out.data = gbFinancesOverview_({ periodo: 'mes' });
     } else if (tab === 'retos' && typeof gbChallengesList_ === 'function') {
       out.data = gbChallengesList_();
     } else if (tab === 'mensajes' && typeof gbMessagesList_ === 'function') {
       out.data = gbMessagesList_({ estado: 'Pendiente' });
-    } else if (tab === 'ajustes' && isAdmin && typeof gbSettingsOverview_ === 'function') {
+    } else if (tab === 'ajustes' && typeof gbSettingsOverview_ === 'function') {
       out.data = gbSettingsOverview_();
     }
-    if (tab !== 'mensajes' && typeof gbMessagesList_ === 'function') {
+    if (tab !== 'mensajes' && gbPermAllows_(perms, 'mensajes:view') && typeof gbMessagesList_ === 'function') {
       try {
         var cnt = gbMessagesList_({ estado: 'Pendiente', countsOnly: true });
         if (cnt && cnt.counts) out.pendingCounts = cnt.counts;

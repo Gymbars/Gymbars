@@ -5,8 +5,9 @@
  * sesión y el rol antes de ejecutar nada. Las funciones que hacen el trabajo
  * son privadas (terminan en `_`), así que no se pueden invocar desde la consola.
  *
- * Para agregar una acción: escribe la función privada y regístrala en
- * `gbActions_()` con los roles que pueden usarla.
+ * Para agregar una acción: escribe la función privada, regístrala en
+ * `gbActions_()` (o `gbModuleActions_()`) y dale un permiso en `gbActionPerms_()`.
+ * Sin permiso declarado no la puede usar nadie.
  */
 
 /**
@@ -35,7 +36,11 @@ function gbActions_() {
     cpRefreshCache:  { roles: ADMIN, fn: cpRefreshCache_ },
     cpSetupSheets:   { roles: ADMIN, fn: cpSetupSheets_ },
     cpBackup:        { roles: ADMIN, fn: cpBackup_ },
-    'panel.exec':    { roles: ANY,   fn: gbPanelExec_ }
+    'panel.exec':    { roles: ANY,   fn: gbPanelExec_ },
+
+    // --- Equipo y permisos (Auth.gs) ---
+    'team.get':      { roles: ADMIN, fn: gbTeamGet_ },
+    'team.save':     { roles: ADMIN, fn: gbTeamSave_ }
   };
 
   // Los módulos nuevos (miembros, pagos, asistencia, mensajes…) agregan aquí
@@ -45,6 +50,75 @@ function gbActions_() {
     Object.keys(extra).forEach(function (name) { actions[name] = extra[name]; });
   }
   return actions;
+}
+
+/**
+ * Permiso que pide cada acción (lo comprueban gbApi y gbPanelExec_):
+ *   'seccion:nivel'  al menos ese nivel en esa sección ('miembros:edit')
+ *   [..]             basta una de ellas
+ *   'any'            cualquier persona del panel · 'secrets' pagos y datos sensibles · 'team' administrar el equipo
+ * Las plantillas Admin y Coach (gbPresetPerms_) dan con este mapa el mismo acceso que los `roles`
+ * del registro; una prueba lo verifica acción por acción.
+ */
+function gbActionPerms_() {
+  var RANK = ['progreso:view', 'asistencia:view', 'retos:view'];
+  return {
+    // Sitio web y sistema
+    cpGetData: ['sitio:view', 'sistema:view'],
+    cpSaveSite: 'sitio:edit', cpSaveImages: 'sitio:edit', cpSaveCarousel: 'sitio:edit', cpSaveFeatures: 'sitio:edit',
+    cpSavePrograms: 'sitio:edit', cpSaveSchedule: 'sitio:edit', cpSaveSocial: 'sitio:edit',
+    cpListImages: 'sitio:view', cpCheckImages: 'sitio:view', cpUploadImage: 'sitio:edit',
+    cpRefreshCache: 'sistema:edit', cpBackup: 'sistema:edit', cpSetupSheets: 'sistema:full',
+    'panel.exec': 'any',
+    'team.get': 'team', 'team.save': 'team',
+
+    // Idiomas
+    adminI18nGet: 'idiomas:view', adminI18nSaveLanguage: 'idiomas:edit', adminI18nSaveText: 'idiomas:edit',
+    adminI18nAuto: 'idiomas:edit', adminI18nDeleteLanguage: 'idiomas:full',
+
+    // Miembros, medidas, evaluaciones, carnet
+    'members.search': 'miembros:view', 'members.get': 'miembros:view',
+    'members.save': 'miembros:edit', 'members.setStatus': 'miembros:edit',
+    'members.delete': 'miembros:full', 'members.bulkStatus': 'miembros:full',
+    'measurements.prefill': 'miembros:view', 'measurements.register': 'miembros:edit', 'measurements.remove': 'miembros:edit',
+    'evaluations.catalog': 'miembros:view', 'evaluations.register': 'miembros:edit', 'evaluations.remove': 'miembros:edit',
+    'wallet.carnet': 'miembros:view',
+
+    // Pagos de membresía: dinero
+    'payments.register': 'secrets', 'payments.void': 'secrets',
+
+    // Mensajes
+    'messages.list': 'mensajes:view', 'messages.queue': 'mensajes:edit', 'messages.markSent': 'mensajes:edit',
+    'messages.discard': 'mensajes:edit', 'messages.bulkStatus': 'mensajes:edit', 'messages.retryEmail': 'mensajes:edit',
+    'templates.list': 'mensajes:full', 'templates.save': 'mensajes:full',
+
+    // Asistencia y visitantes
+    'attendance.manual': 'asistencia:edit', 'attendance.today': 'asistencia:view', 'attendance.history': 'asistencia:view',
+    'attendance.setStart': 'asistencia:full',
+    'dropins.people': 'asistencia:view', 'dropins.register': 'asistencia:edit', 'dropins.remove': 'asistencia:full',
+
+    // Progreso, ranking y retos
+    'progress.overview': 'progreso:view', 'progress.archiveStale': 'progreso:full',
+    'rankings.attendance': RANK,
+    'challenges.list': 'retos:view', 'challenges.get': 'retos:view', 'challenges.save': 'retos:edit',
+    'challenges.setStatus': 'retos:edit', 'challenges.addScore': 'retos:edit', 'challenges.removeScore': 'retos:edit',
+    'challenges.delete': 'retos:full',
+
+    // Finanzas, productos, ventas y gastos
+    'finances.overview': 'finanzas:view', 'finances.bulkRemove': 'finanzas:full',
+    'products.list': 'finanzas:view', 'products.save': 'finanzas:edit', 'products.setStatus': 'finanzas:edit',
+    'products.bulkStatus': 'finanzas:edit', 'products.delete': 'finanzas:full',
+    'sales.register': 'finanzas:edit', 'sales.remove': 'finanzas:full',
+    'expenses.register': 'finanzas:edit', 'expenses.remove': 'finanzas:full',
+
+    // Ajustes: configuración, automatización, dispositivos, pase de Wallet
+    'config.get': 'ajustes:view', 'config.set': 'ajustes:edit', 'config.setMany': 'ajustes:edit',
+    'settings.overview': 'ajustes:view',
+    'automation.status': 'ajustes:view', 'automation.setEnabled': 'ajustes:edit', 'automation.install': 'ajustes:edit',
+    'automation.run': 'ajustes:edit', 'automation.review': 'ajustes:edit',
+    'devices.list': 'ajustes:view', 'devices.createPairing': 'ajustes:edit', 'devices.revoke': 'ajustes:edit',
+    'wallet.check': 'ajustes:view'
+  };
 }
 
 /**
@@ -75,12 +149,10 @@ function gbApi(token, action, args) {
     }
 
     var def = registry[name];
-    if (def.roles.indexOf(auth.role) === -1) {
-      // PERM: la sesión es válida pero el rol no alcanza (el panel muestra el aviso sin cerrar sesión).
-      throw new Error('PERM: Tu rol (' + auth.role + ') no tiene permiso para esta acción.');
-    }
+    // PERM: la sesión es válida pero los permisos no alcanzan (el panel muestra el aviso sin cerrar sesión).
+    gbAssertAllowed_(auth.perms, name, auth.role);
 
-    GB_CTX_ = { email: auth.email, role: auth.role, method: auth.method };
+    GB_CTX_ = { email: auth.email, role: auth.role, perms: auth.perms, method: auth.method };
     try {
       return def.fn.apply(null, Array.isArray(args) ? args : []);
     } finally {
@@ -109,9 +181,7 @@ function gbPanelExec_(action, args, refreshAction, refreshArgs) {
       throw new Error('Acción no disponible: ' + clean.substring(0, 60));
     }
     var def = registry[clean];
-    if (def.roles.indexOf(ctx.role) === -1) {
-      throw new Error('PERM: Tu rol (' + ctx.role + ') no tiene permiso para esta acción.');
-    }
+    gbAssertAllowed_(ctx.perms, clean, ctx.role);
     return def.fn.apply(null, Array.isArray(fnArgs) ? fnArgs : []);
   };
 

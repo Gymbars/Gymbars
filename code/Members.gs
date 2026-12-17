@@ -11,8 +11,11 @@
 var GB_ESTADOS = ['Activo', 'Inactivo', 'Suspendido'];
 var GB_GENEROS = ['Masculino', 'Femenino'];
 
+/** ¿Ve datos sensibles (pagos, montos, DPI completo)? Admin sí, Coach no; en «Personalizado», el permiso «Pagos y datos sensibles». */
 function gbIsAdmin_() {
-  return gbCtx_().role === GB_ROLES.ADMIN;
+  var ctx = gbCtx_();
+  if (ctx.perms) return !!ctx.perms.secrets;
+  return ctx.role === GB_ROLES.ADMIN;
 }
 
 /** Opciones de estado de pago desde ConfigGym. */

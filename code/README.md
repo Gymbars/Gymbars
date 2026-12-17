@@ -5,7 +5,7 @@ usando una **hoja de cálculo como base de datos** para gestionar el contenido d
 y su panel de administración.
 
 > **Gestión del gimnasio** (miembros, pagos, medidas, evaluaciones, asistencia con QR, mensajes y
-> automatización): ver [`GESTION.md`](GESTION.md). El escáner del tablet está en [`../checkin`](../checkin/README.md).
+> automatización): ver [`GESTION.md`](GESTION.md). El escáner del tablet vive en el repositorio separado `gymbars-checkin`.
 
 ```
 code/
