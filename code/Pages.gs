@@ -29,6 +29,11 @@ function gbPageCss_() {
     '.card{background:var(--panel);border:1px solid var(--line);padding:18px 18px;margin-top:14px}' +
     '.row{display:flex;justify-content:space-between;gap:14px;padding:11px 0;border-top:1px solid var(--line)}' +
     '.row:first-child{border-top:0}.row span:first-child{color:var(--muted)}.row b{font-variant-numeric:tabular-nums}' +
+    '.meta{display:grid;gap:14px}.meta-item{padding-top:12px;border-top:1px solid var(--line)}' +
+    '.meta-item:first-child{padding-top:0;border-top:0}' +
+    '.meta dt{color:var(--muted);font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}' +
+    '.meta dd{font-size:.9375rem;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:break-word}' +
+    '.meta dd b{font-weight:700}' +
     '.big{font-size:42px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.05}' +
     '.muted{color:var(--muted);font-size:14px}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}' +
     '.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}' +
@@ -211,6 +216,26 @@ function gbEvaluationPage_(member, recordId) {
 // ===  Carnet con QR  ========================================
 // ============================================================
 
+/** Asistencia y puesto personal en el ranking de asistencia del miembro (igual que su ficha en el panel). */
+function gbCarnetAttendance_(member) {
+  try {
+    var summary = gbAttendanceSummary_(member.MemberID);
+    var rank = gbMemberAttendanceRank_(member.MemberID);
+    var attHtml = summary.total
+      ? '<b>' + gbEsc_('Última visita ' + gbHumanDate_(summary.ultima)) + '</b> <span class="muted">' +
+        gbEsc_('· ' + summary.ultimos30dias + (summary.ultimos30dias === 1 ? ' visita en 30 días' : ' visitas en 30 días')) + '</span>'
+      : '<span class="muted">Sin visitas registradas</span>';
+    var rankHtml = rank.posicion
+      ? '<b>' + gbEsc_('#' + rank.posicion + ' de ' + rank.total) + '</b> <span class="muted">' +
+        gbEsc_('· ' + rank.dias + (rank.dias === 1 ? ' día en ' : ' días en ') + rank.mes) + '</span>'
+      : '<span class="muted">' + gbEsc_('Sin asistencia en ' + rank.mes) + '</span>';
+    return '<div class="card"><dl class="meta">' +
+      '<div class="meta-item"><dt>Asistencia</dt><dd>' + attHtml + '</dd></div>' +
+      '<div class="meta-item"><dt>Ranking de asistencia</dt><dd>' + rankHtml + '</dd></div>' +
+      '</dl></div>';
+  } catch (_) { return ''; }          // si algo falla, el carnet igual se muestra
+}
+
 /** Enlaces del miembro a sus propios reportes (solo lectura; los enlaces van firmados). */
 function gbCarnetReports_(member) {
   function latest(key, dateField) {
@@ -240,6 +265,9 @@ function gbCarnetPage_(token) {
   token = String(token || '');
   if (!/^[0-9a-f]{24}$/.test(token)) return gbInvalidLinkPage_();
 
+  if (typeof gbPrefetchTables_ === 'function') {
+    gbPrefetchTables_(['members', 'payments', 'attendance', 'measurements', 'evaluations', 'config']);
+  }
   var member = gbFind_('members', 'TokenQR', token);
   if (!member) return gbInvalidLinkPage_();
 
@@ -254,6 +282,7 @@ function gbCarnetPage_(token) {
     '<div class="qrbox"><img id="qrimg" alt="Código QR de asistencia" width="300" height="300"></div>' +
     '<div class="card"><div class="row"><span>Mensualidad</span><b class="' + cls + '">' + gbEsc_(status.label) + '</b></div>' +
     (status.nextDue ? '<div class="row"><span>Próximo pago</span><b>' + gbEsc_(gbHumanDate_(status.nextDue)) + '</b></div>' : '') + '</div>' +
+    gbCarnetAttendance_(member) +
     gbCarnetReports_(member) +
     (wallet ? '<a class="btn" href="' + gbEsc_(wallet) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;gap:10px">' +
       '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3" fill="#4285F4"/><rect x="2" y="9" width="20" height="3" fill="#1a5fd0"/><circle cx="17" cy="15" r="1.7" fill="#fff"/></svg>' +
@@ -307,7 +336,7 @@ function gbCameraTestPage_() {
     'var v=document.getElementById("v");v.srcObject=stream;v.hidden=false;' +
     'out.textContent="✔ La cámara funciona aquí. El escáner puede servirse desde Apps Script.";' +
     '}).catch(function(err){' +
-    'out.textContent="✖ La cámara no está disponible aquí ("+err.name+"). Hay que publicar el escáner como página aparte (ver checkin/README.md).";' +
+    'out.textContent="✖ La cámara no está disponible aquí ("+err.name+"). Hay que publicar el escáner como página aparte (ver gymbars-checkin).";' +
     '});});})();</script>';
   return gbPage_('Prueba de cámara', body);
 }

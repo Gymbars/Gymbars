@@ -152,15 +152,16 @@ http.createServer((req, res) => {
       });
       return;
     }
-    if (req.method === 'GET' && url.pathname.startsWith('/checkin')) {  // página del escáner (carpeta checkin/)
+    if (req.method === 'GET' && url.pathname.startsWith('/checkin')) {  // página del escáner (repo hermano gymbars-checkin)
+      const checkinDir = path.resolve(ROOT, '..', 'gymbars-checkin');
       const rel = url.pathname.replace(/^\/checkin\/?/, '') || 'index.html';
       if (rel === 'config.js') {
         res.writeHead(200, { 'Content-Type': 'text/javascript' });
         return res.end(`window.GYMBARS_CONFIG = { apiUrl: 'http://localhost:${PORT}/exec', allowLocal: true };`);
       }
-      let file = path.join(ROOT, 'checkin', path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
+      let file = path.join(checkinDir, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
       if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
-      if (!file.startsWith(path.join(ROOT, 'checkin')) || !fs.existsSync(file)) { res.writeHead(404); return res.end('No encontrado'); }
+      if (!file.startsWith(checkinDir) || !fs.existsSync(file)) { res.writeHead(404); return res.end('No encontrado'); }
       const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
       res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
       return res.end(fs.readFileSync(file));

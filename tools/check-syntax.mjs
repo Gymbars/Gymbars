@@ -33,12 +33,6 @@ walk(path.join(ROOT, 'code'), file => {
     for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) { scripts++; compile(m[1], rel); }
   }
 });
-walk(path.join(ROOT, 'checkin'), file => {
-  if (file.endsWith('.js')) { files++; compile(fs.readFileSync(file, 'utf8'), path.relative(ROOT, file)); }
-  if (file.endsWith('.html')) {
-    for (const m of fs.readFileSync(file, 'utf8').matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) { scripts++; compile(m[1], path.relative(ROOT, file)); }
-  }
-});
 
 if (errors.length) {
   console.error('Errores de sintaxis:\n  ' + errors.join('\n  '));

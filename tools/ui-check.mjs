@@ -9,13 +9,14 @@
  * rol de entrenador y móvil), guarda capturas y FALLA si hay errores de JavaScript.
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { launchChrome } from './lib/cdp.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const HAS_CHECKIN = existsSync(join(ROOT, '..', 'gymbars-checkin', 'index.html'));
 const OUT = process.argv[2] || join(ROOT, 'ui-shots');
 const PORT = 3290;
 const BASE = `http://localhost:${PORT}`;
@@ -534,7 +535,8 @@ try {
   });
   await c.close();
 
-  // ---------------------------------------------------------------- Escáner del tablet (extremo a extremo)
+  // ---------------------------------------------------------------- Escáner del tablet (extremo a extremo, usando repo hermano gymbars-checkin)
+  if (HAS_CHECKIN) {
   const t = await launchChrome({ width: 1024, height: 768, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   await run('Escáner del tablet (emparejar y escanear con la página real)', async () => {
     await fetch(BASE + '/');                                              // fija el rol de Admin del servidor
@@ -582,6 +584,12 @@ try {
 
     await feed(await qr(ana));
     log('Escaneo 1: ' + (await waitResult(/¡bienvenido, /i)));
+    assert.equal(await t.evaluate('document.getElementById("result-rank").hidden'), false, 'el ranking se muestra en la confirmación');
+    const rankText = (await t.text('#result-rank-val')).trim();
+    assert.match(rankText, /^#\d+ de \d+ · \d+ días? en /);
+    assert.equal(await t.count('#result-rank a, #result-rank button'), 0, 'el ranking es una etiqueta (sin enlaces ni botones)');
+    log('Ranking en escáner: ' + rankText);
+    await sleep(300);
     await t.shot(join(OUT, '43-escaner-ok.png'));
     await feed('');
     await waitHidden();
@@ -597,11 +605,14 @@ try {
     await sleep(6000);
     await feed(await qr(ana));
     log('Escaneo repetido: ' + (await waitResult(/hola de nuevo/i)));
+    assert.equal(await t.evaluate('document.getElementById("result-rank").hidden'), false, 'el ranking también se muestra en escaneo repetido');
+    await sleep(300);
     await t.shot(join(OUT, '44-escaner-duplicado.png'));
     await feed(''); await waitHidden();
 
     await feed('GB1:' + '0'.repeat(24));
     log('QR desconocido: ' + (await waitResult(/código no reconocido/i)));
+    assert.equal(await t.evaluate('document.getElementById("result-rank").hidden'), true, 'sin ranking en código desconocido');
     await feed(''); await waitHidden();
 
     // Solo se registró UNA visita de ana, y luis todavía ninguna
@@ -624,20 +635,32 @@ try {
     assert.deepEqual(t.errors, [], 'errores de JavaScript: ' + t.errors.join(' | '));
   });
   await t.close();
+  } else {
+    console.log('\nEscáner del tablet omitido (repo hermano gymbars-checkin no presente)');
+  }
 
   // ---------------------------------------------------------------- Páginas públicas: carnet, dominio propio y cámara
   const pp = await launchChrome({ width: 430, height: 900, mobile: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   await run('Páginas públicas (carnet, enlaces con dominio propio, prueba de cámara)', async () => {
     await fetch(BASE + '/');                                             // rol Admin
     const person = (await adminApi('members.search', '', { estado: 'Activo' })).items[0];
+    const ficha = await adminApi('members.get', person.memberId);
     const card = await adminApi('wallet.carnet', person.memberId);
     const token = card.enlace.split('carnet=')[1];
 
     await pp.goto(card.enlace);
     await pp.waitFor('#qrimg');
+    const carnetText = await pp.evaluate('document.body.innerText');
     assert.equal(await pp.evaluate(`document.getElementById('apple-tip').hidden`), true, 'el aviso de iPhone está oculto en otros dispositivos');
-    assert.ok(!/wallet/i.test(await pp.evaluate('document.body.innerText')), 'sin «Wallet» visible fuera de un iPhone');
-    log('Carnet en un dispositivo normal: sin texto de Wallet');
+    assert.ok(!/wallet/i.test(carnetText), 'sin «Wallet» visible fuera de un iPhone');
+    assert.match(carnetText, /ASISTENCIA/i, 'muestra la sección de asistencia');
+    assert.match(carnetText, /RANKING DE ASISTENCIA/i, 'muestra el ranking de asistencia');
+    if (ficha.ranking && ficha.ranking.asistencia && ficha.ranking.asistencia.posicion) {
+      assert.ok(carnetText.includes('#' + ficha.ranking.asistencia.posicion + ' de ' + ficha.ranking.asistencia.total),
+        'el ranking del carnet coincide con la ficha del panel');
+    }
+    assert.equal(await pp.evaluate('document.documentElement.scrollWidth > document.documentElement.clientWidth'), false, 'carnet sin desbordamiento horizontal');
+    log('Carnet en un dispositivo normal: muestra asistencia, ranking y sin texto de Wallet');
     await pp.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
     await pp.goto(card.enlace);
     await pp.waitFor('document.getElementById("apple-tip").hidden === false');
@@ -647,20 +670,22 @@ try {
     await pp.send('Emulation.setUserAgentOverride', { userAgent: '' });
 
     // Enlace con el dominio propio: la página muestra la del Web App y conserva la dirección
-    await pp.goto(`${BASE}/checkin/v/?carnet=${token}&otro=http://evil.example`);
-    await pp.waitFor('document.getElementById("app").hidden === false');
-    await pp.waitFor(`(function(){ var d = document.getElementById('app').contentDocument; return !!(d && d.querySelector('h1') && /\\S/.test(d.querySelector('h1').textContent)); })()`);
-    const inner = await pp.evaluate(`document.getElementById('app').contentDocument.querySelector('h1').textContent`);
-    assert.match(inner.toLowerCase(), new RegExp(person.nombres.toLowerCase().split(' ')[0]));
-    assert.equal(await pp.evaluate(`new URL(document.getElementById('app').src).search`), '?carnet=' + token, 'solo se reenvía el parámetro válido');
-    assert.ok((await pp.evaluate('location.href')).startsWith(`${BASE}/checkin/v/`), 'la barra de direcciones conserva el dominio propio');
-    log('Enlace por dominio propio muestra el carnet de ' + inner.trim());
-    await pp.goto(`${BASE}/checkin/v/?carnet=no-es-valido`);
-    await pp.waitFor('document.getElementById("msg").hidden === false');
-    assert.equal(await pp.evaluate('document.getElementById("app").hidden'), true);
-    await pp.goto(`${BASE}/checkin/v/?page=admin`);
-    await pp.waitFor('document.getElementById("msg").hidden === false');
-    log('Enlaces inválidos o que intentan abrir el panel: «Enlace no válido»');
+    if (HAS_CHECKIN) {
+      await pp.goto(`${BASE}/checkin/v/?carnet=${token}&otro=http://evil.example`);
+      await pp.waitFor('document.getElementById("app").hidden === false');
+      await pp.waitFor(`(function(){ var d = document.getElementById('app').contentDocument; return !!(d && d.querySelector('h1') && /\\S/.test(d.querySelector('h1').textContent)); })()`);
+      const inner = await pp.evaluate(`document.getElementById('app').contentDocument.querySelector('h1').textContent`);
+      assert.match(inner.toLowerCase(), new RegExp(person.nombres.toLowerCase().split(' ')[0]));
+      assert.equal(await pp.evaluate(`new URL(document.getElementById('app').src).search`), '?carnet=' + token, 'solo se reenvía el parámetro válido');
+      assert.ok((await pp.evaluate('location.href')).startsWith(`${BASE}/checkin/v/`), 'la barra de direcciones conserva el dominio propio');
+      log('Enlace por dominio propio muestra el carnet de ' + inner.trim());
+      await pp.goto(`${BASE}/checkin/v/?carnet=no-es-valido`);
+      await pp.waitFor('document.getElementById("msg").hidden === false');
+      assert.equal(await pp.evaluate('document.getElementById("app").hidden'), true);
+      await pp.goto(`${BASE}/checkin/v/?page=admin`);
+      await pp.waitFor('document.getElementById("msg").hidden === false');
+      log('Enlaces inválidos o que intentan abrir el panel: «Enlace no válido»');
+    }
 
     // Prueba de cámara dentro de la página de Apps Script
     await pp.goto(`${BASE}/exec?page=camera`);

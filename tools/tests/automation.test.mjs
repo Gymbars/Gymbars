@@ -273,11 +273,47 @@ test('páginas: boleta, reporte de medidas y carnet muestran lo correcto y nunca
   const carnet = h.ctx.gbCarnetPage_(m.TokenQR).html;
   assert.ok(carnet.includes(JSON.stringify(h.ctx.gbQrText_(m.TokenQR))), 'el QR lleva el enlace personal');
   assert.equal(h.ctx.gbQrText_(m.TokenQR), BASE + '?carnet=' + m.TokenQR);
+  assert.match(carnet, /Asistencia/);
+  assert.match(carnet, /Sin visitas registradas/);
+  assert.match(carnet, /Ranking de asistencia/);
+  assert.match(carnet, /Sin asistencia en /);
   assert.match(carnet, /Mis reportes/);
   assert.match(carnet, /Mis medidas/);
   assert.ok(carnet.includes('reporte=medidas'), 'enlace firmado a su reporte de medidas');
   assert.ok(!carnet.includes(dpi));
   assert.ok(!carnet.includes(String(m.Telefono)));
+});
+
+test('carnet: muestra la asistencia y el puesto personal del ranking (sin exponer a otros miembros)', () => {
+  const h = env();
+  const a = h.addMember({ Nombres: 'Sofía', Apellidos: 'Díaz' });
+  const b = h.addMember({ Nombres: 'Carlos', Apellidos: 'Méndez' });
+  const now = today();
+  const prevDay = now.getDate() > 1 ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 10) : now;
+  const sameDay = prevDay.getDate() === now.getDate();
+  h.ctx.gbAppend_('attendance', { MemberID: a.MemberID, FechaHora: prevDay, Fecha: prevDay, Origen: 'QR', EstadoAlMomento: 'al_dia' });
+  h.ctx.gbAppend_('attendance', { MemberID: a.MemberID, FechaHora: now, Fecha: now, Origen: 'QR', EstadoAlMomento: 'al_dia' });
+  h.ctx.gbAppend_('attendance', { MemberID: b.MemberID, FechaHora: now, Fecha: now, Origen: 'QR', EstadoAlMomento: 'al_dia' });
+
+  const carnetA = h.ctx.gbCarnetPage_(a.TokenQR).html;
+  const carnetB = h.ctx.gbCarnetPage_(b.TokenQR).html;
+  const expectedA = h.ctx.gbMemberAttendanceRank_(a.MemberID);
+  const expectedB = h.ctx.gbMemberAttendanceRank_(b.MemberID);
+
+  assert.match(carnetA, /Asistencia/);
+  assert.match(carnetA, new RegExp('Última visita ' + h.ctx.gbHumanDate_(now).replace(/\//g, '\\/')));
+  assert.match(carnetA, /2 visitas en 30 días/);
+  assert.match(carnetA, /Ranking de asistencia/);
+  assert.ok(carnetA.includes('#' + expectedA.posicion + ' de ' + expectedA.total));
+  assert.ok(carnetA.includes(expectedA.dias + (expectedA.dias === 1 ? ' día en ' : ' días en ') + expectedA.mes));
+  assert.ok(!carnetA.includes('Carlos'), 'el carnet no expone el nombre de otros miembros');
+  assert.ok(!carnetA.includes('Méndez'));
+
+  assert.ok(carnetB.includes('#' + expectedB.posicion + ' de ' + expectedB.total));
+  assert.ok(carnetB.includes('1 visita en 30 días'));
+  assert.ok(carnetB.includes('1 día en ' + expectedB.mes));
+  assert.equal(expectedB.posicion, sameDay ? 1 : 2);
+  assert.ok(!carnetB.includes('Sofía'));
 });
 
 test('páginas: enlaces falsos o manipulados dan "no válido" y demasiados intentos bloquean', () => {
@@ -506,6 +542,10 @@ test('escaneo: registra la visita con QR y responde solo nombre de pila y estado
   assert.equal(r.nombre, 'María');
   assert.equal(r.pago.code, 'al_dia');
   assert.match(r.hora, /^\d{2}:\d{2}$/);
+  assert.equal(r.ranking.posicion, 1);
+  assert.equal(r.ranking.total, 1);
+  assert.equal(r.ranking.dias, 1);
+  assert.ok(r.ranking.mes.length > 0);
   const text = JSON.stringify(r);
   for (const secret of [String(m.DPI), String(m.Telefono), 'Reyes', 'm@x.co', m.TokenQR, m.MemberID]) {
     assert.ok(!text.includes(secret), 'la respuesta no debe incluir ' + secret);
@@ -523,8 +563,14 @@ test('escaneo: un segundo QR dentro de la ventana no duplica; fuera de la ventan
   const device = pair(h);
   const m = memberDue(h, 20);
   const scan = () => h.plain(h.ctx.gbScanApi_({ action: 'scan', device, code: 'GB1:' + m.TokenQR }));
-  assert.equal(scan().status, 'ok');
-  assert.equal(scan().status, 'duplicado');
+  const first = scan();
+  assert.equal(first.status, 'ok');
+  assert.equal(first.ranking.posicion, 1);
+  assert.equal(first.ranking.dias, 1);
+  const dup = scan();
+  assert.equal(dup.status, 'duplicado');
+  assert.equal(dup.ranking.posicion, 1);
+  assert.equal(dup.ranking.dias, 1);
   assert.equal(h.sheets['Asistencia'].data.length, 2);
 
   h.sheets['Asistencia'].data[1][2] = new Date(Date.now() - 5 * 60 * 60 * 1000); // hace 5 h (ventana 4 h)
@@ -542,6 +588,8 @@ test('escaneo: código desconocido, mal formado, miembro inactivo y dispositivo 
   assert.equal(call('hola').status, 'desconocido');
   assert.equal(call("GB1:' OR 1=1").status, 'desconocido');
   assert.equal(call('GB1:' + inactive.TokenQR).status, 'sin_membresia');
+  assert.equal(call('GB1:' + inactive.TokenQR).ranking, undefined, 'inactivo no recibe ranking');
+  assert.equal(call('GB1:' + 'a'.repeat(24)).ranking, undefined, 'desconocido no recibe ranking');
   assert.equal(h.sheets['Asistencia'].data.length, 1, 'nada de lo anterior registra asistencia');
   assert.equal(call('GB1:' + inactive.TokenQR, 'f'.repeat(40)).status, 'no_autorizado');
   assert.equal(call('GB1:' + inactive.TokenQR, '').status, 'no_autorizado');
@@ -849,7 +897,7 @@ test('carnet: el texto de Wallet de Apple va en un bloque oculto que solo se mue
 test('prueba de cámara: página de diagnóstico sin datos y con el mensaje de qué hacer', () => {
   const h = env();
   const html = h.ctx.gbCameraTestPage_().html;
-  for (const needle of ['Prueba de cámara', 'getUserMedia', 'La cámara funciona aquí', 'checkin/README.md', 'featurePolicy', 'window.top===window.self']) {
+  for (const needle of ['Prueba de cámara', 'getUserMedia', 'La cámara funciona aquí', 'gymbars-checkin', 'featurePolicy', 'window.top===window.self']) {
     assert.ok(html.includes(needle), needle);
   }
   assert.ok(!/GB-\d|DPI|TokenQR/.test(html), 'no toca datos de miembros');

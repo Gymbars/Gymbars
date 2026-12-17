@@ -300,9 +300,12 @@ function gbScan_(p) {
 
   var result = gbAttendanceRecord_(member, 'QR', device.DispositivoID, false);
   gbUpdate_('devices', device.DispositivoID, { UltimoUso: new Date() });
+  var ranking = null;
+  try { ranking = gbMemberAttendanceRank_(member.MemberID); } catch (_) {}
   return {
     ok: true, status: result.status, nombre: firstName,
     pago: { code: result.pago.code, label: result.pago.label },
-    hora: gbHourText_(result.record ? result.record.FechaHora : result.at)
+    hora: gbHourText_(result.record ? result.record.FechaHora : result.at),
+    ranking: ranking
   };
 }

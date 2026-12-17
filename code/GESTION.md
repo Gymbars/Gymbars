@@ -57,7 +57,7 @@ Las crea **Gymbars → Crear pestañas faltantes** (no borra nada). Definidas en
    | `GB_LINK_SECRET` | Se crea sola (firma de los enlaces de reportes) |
 
 5. **Migrar los datos** del Excel (siguiente sección).
-6. **Tablet de asistencia**: ver `checkin/README.md`.
+6. **Tablet de asistencia**: ver el repositorio `gymbars-checkin`.
 7. **Automatización**: en Ajustes, *Revisar estados* (pasa a *Inactivo* a quien ya no viene) y
    después *Encender*. Empieza **apagada** a propósito.
 
@@ -136,7 +136,7 @@ y ≥ N días sin asistir, **solo si el control de asistencia ya está en uso**)
 ## Asistencia con QR
 
 La cámara no funciona dentro de páginas de Apps Script ni de Google Sites, por eso el escáner es una página
-estática aparte (`checkin/`, GitHub Pages) que habla con `doPost`. Un Admin crea un **código de
+estática aparte (repositorio `gymbars-checkin`, GitHub Pages) que habla con `doPost`. Un Admin crea un **código de
 emparejamiento** (15 min, un solo uso) en *Ajustes → Tablets*; el tablet lo canjea por un token propio (en el
 servidor solo se guarda su hash) y puede revocarse. Hay límites de intentos, un segundo QR dentro de la
 ventana (4 h por defecto) no duplica la visita, y la respuesta solo lleva nombre de pila y estado.
