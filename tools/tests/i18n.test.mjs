@@ -165,9 +165,8 @@ test('attendance and ranking labels translate cleanly into English', () => {
   assert.equal(d['Última visita {}'], 'Last visit {}');
   assert.equal(d['· {} visita en 30 días'], '· {} visit in 30 days');
   assert.equal(d['· {} visitas en 30 días'], '· {} visits in 30 days');
-  assert.equal(d['#{} de {}'], '#{} of {}');
   assert.equal(d['· {} día en {}'], '· {} day in {}');
   assert.equal(d['· {} días en {}'], '· {} days in {}');
-  assert.equal(d['#{} de {} · {} día en {}'], '#{} of {} · {} day in {}');
-  assert.equal(d['#{} de {} · {} días en {}'], '#{} of {} · {} days in {}');
+  assert.equal(d['#{} · {} día en {}'], '#{} · {} day in {}');
+  assert.equal(d['#{} · {} días en {}'], '#{} · {} days in {}');
 });

@@ -586,7 +586,8 @@ try {
     log('Escaneo 1: ' + (await waitResult(/¡bienvenido, /i)));
     assert.equal(await t.evaluate('document.getElementById("result-rank").hidden'), false, 'el ranking se muestra en la confirmación');
     const rankText = (await t.text('#result-rank-val')).trim();
-    assert.match(rankText, /^#\d+ de \d+ · \d+ días? en /);
+    assert.match(rankText, /^#\d+ · \d+ días? en /);
+    assert.ok(!/\bde\s+\d+/.test(rankText), 'el ranking del escáner no incluye el total');
     assert.equal(await t.count('#result-rank a, #result-rank button'), 0, 'el ranking es una etiqueta (sin enlaces ni botones)');
     log('Ranking en escáner: ' + rankText);
     await sleep(300);
@@ -656,8 +657,10 @@ try {
     assert.match(carnetText, /ASISTENCIA/i, 'muestra la sección de asistencia');
     assert.match(carnetText, /RANKING DE ASISTENCIA/i, 'muestra el ranking de asistencia');
     if (ficha.ranking && ficha.ranking.asistencia && ficha.ranking.asistencia.posicion) {
-      assert.ok(carnetText.includes('#' + ficha.ranking.asistencia.posicion + ' de ' + ficha.ranking.asistencia.total),
-        'el ranking del carnet coincide con la ficha del panel');
+      assert.ok(carnetText.includes('#' + ficha.ranking.asistencia.posicion + ' · '),
+        'el ranking del carnet coincide con la ficha del panel (sin total)');
+      assert.ok(!carnetText.includes('#' + ficha.ranking.asistencia.posicion + ' de '),
+        'el carnet no expone el total de participantes');
     }
     assert.equal(await pp.evaluate('document.documentElement.scrollWidth > document.documentElement.clientWidth'), false, 'carnet sin desbordamiento horizontal');
     log('Carnet en un dispositivo normal: muestra asistencia, ranking y sin texto de Wallet');

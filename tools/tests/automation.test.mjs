@@ -304,12 +304,14 @@ test('carnet: muestra la asistencia y el puesto personal del ranking (sin expone
   assert.match(carnetA, new RegExp('Última visita ' + h.ctx.gbHumanDate_(now).replace(/\//g, '\\/')));
   assert.match(carnetA, /2 visitas en 30 días/);
   assert.match(carnetA, /Ranking de asistencia/);
-  assert.ok(carnetA.includes('#' + expectedA.posicion + ' de ' + expectedA.total));
+  assert.ok(carnetA.includes('<b>#' + expectedA.posicion + '</b>'));
+  assert.ok(!carnetA.includes('#' + expectedA.posicion + ' de '), 'el carnet no expone el total de participantes');
   assert.ok(carnetA.includes(expectedA.dias + (expectedA.dias === 1 ? ' día en ' : ' días en ') + expectedA.mes));
   assert.ok(!carnetA.includes('Carlos'), 'el carnet no expone el nombre de otros miembros');
   assert.ok(!carnetA.includes('Méndez'));
 
-  assert.ok(carnetB.includes('#' + expectedB.posicion + ' de ' + expectedB.total));
+  assert.ok(carnetB.includes('<b>#' + expectedB.posicion + '</b>'));
+  assert.ok(!carnetB.includes('#' + expectedB.posicion + ' de '), 'el carnet no expone el total de participantes');
   assert.ok(carnetB.includes('1 visita en 30 días'));
   assert.ok(carnetB.includes('1 día en ' + expectedB.mes));
   assert.equal(expectedB.posicion, sameDay ? 1 : 2);
@@ -543,7 +545,7 @@ test('escaneo: registra la visita con QR y responde solo nombre de pila y estado
   assert.equal(r.pago.code, 'al_dia');
   assert.match(r.hora, /^\d{2}:\d{2}$/);
   assert.equal(r.ranking.posicion, 1);
-  assert.equal(r.ranking.total, 1);
+  assert.equal(r.ranking.total, undefined, 'el escaneo no expone el total de participantes');
   assert.equal(r.ranking.dias, 1);
   assert.ok(r.ranking.mes.length > 0);
   const text = JSON.stringify(r);

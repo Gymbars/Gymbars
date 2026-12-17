@@ -226,7 +226,7 @@ function gbCarnetAttendance_(member) {
         gbEsc_('· ' + summary.ultimos30dias + (summary.ultimos30dias === 1 ? ' visita en 30 días' : ' visitas en 30 días')) + '</span>'
       : '<span class="muted">Sin visitas registradas</span>';
     var rankHtml = rank.posicion
-      ? '<b>' + gbEsc_('#' + rank.posicion + ' de ' + rank.total) + '</b> <span class="muted">' +
+      ? '<b>' + gbEsc_('#' + rank.posicion) + '</b> <span class="muted">' +
         gbEsc_('· ' + rank.dias + (rank.dias === 1 ? ' día en ' : ' días en ') + rank.mes) + '</span>'
       : '<span class="muted">' + gbEsc_('Sin asistencia en ' + rank.mes) + '</span>';
     return '<div class="card"><dl class="meta">' +
