@@ -529,7 +529,7 @@ test('emparejar: el código sirve una vez, el token no se guarda en la hoja y se
 
 test('emparejar: demasiados intentos con códigos falsos bloquean unos minutos', () => {
   const h = env();
-  for (let i = 0; i < 10; i++) assert.equal(h.plain(h.ctx.gbScanApi_({ action: 'pair', code: 'ZZZZ' + i + 'AAA' })).status, 'codigo_invalido');
+  for (let i = 0; i < 200; i++) assert.equal(h.plain(h.ctx.gbScanApi_({ action: 'pair', code: 'ZZZZ' + String(i).padStart(3, '0').replace(/[01]/g, 'A') + 'A' })).status, 'codigo_invalido');
   const blocked = h.plain(h.ctx.gbScanApi_({ action: 'pair', code: 'ABCDEFGH' }));
   assert.equal(blocked.status, 'limite');
 });
@@ -558,6 +558,15 @@ test('escaneo: registra la visita con QR y responde solo nombre de pila y estado
   assert.equal(row[4], 'QR');
   assert.equal(row[6], 'al_dia');
   assert.equal(h.ctx.gbConfigGet_('asistencia_desde', ''), ymd(today()), 'el primer registro inicia el control de asistencia');
+});
+
+test('escaneo: intentos con tokens falsos no bloquean a un tablet registrado', () => {
+  const h = env();
+  const device = pair(h);
+  const m = memberDue(h, 20);
+  for (let i = 0; i < 40; i++) h.ctx.gbScanApi_({ action: 'scan', device: 'f'.repeat(40), code: 'GB1:' + m.TokenQR });
+  assert.equal(h.plain(h.ctx.gbScanApi_({ action: 'scan', device: 'e'.repeat(40), code: 'x' })).status, 'limite', 'el atacante sí queda frenado');
+  assert.equal(h.plain(h.ctx.gbScanApi_({ action: 'scan', device, code: 'GB1:' + m.TokenQR })).status, 'ok', 'el tablet de recepción sigue funcionando');
 });
 
 test('escaneo: un segundo QR dentro de la ventana no duplica; fuera de la ventana sí registra', () => {
@@ -596,15 +605,6 @@ test('escaneo: código desconocido, mal formado, miembro inactivo y dispositivo 
   assert.equal(call('GB1:' + inactive.TokenQR, 'f'.repeat(40)).status, 'no_autorizado');
   assert.equal(call('GB1:' + inactive.TokenQR, '').status, 'no_autorizado');
   assert.equal(h.plain(h.ctx.gbScanApi_({ action: 'otra' })).ok, false);
-});
-
-test('escaneo: muchos tokens de dispositivo falsos activan el bloqueo temporal', () => {
-  const h = env();
-  const device = pair(h);
-  const m = memberDue(h, 20);
-  for (let i = 0; i < 30; i++) h.ctx.gbScanApi_({ action: 'scan', device: 'e'.repeat(40), code: 'GB1:' + m.TokenQR });
-  const blocked = h.plain(h.ctx.gbScanApi_({ action: 'scan', device, code: 'GB1:' + m.TokenQR }));
-  assert.equal(blocked.status, 'limite');
 });
 
 test('escaneo: el estado de pago viaja para avisar, pero nunca se bloquea la entrada', () => {
@@ -1243,4 +1243,35 @@ test('fase 2 rendimiento: arranque en 1 RPC, panel.exec con roles, caché versio
   const withBatch = h.plain(h.admin('members.search', '', {}));
   assert.equal(withBatch.total, 1);
   assert.equal(batchCalls, 1, 'members.search leyó todas sus pestañas en 1 sola llamada batchGet');
+});
+
+test('doble clic: una venta o un gasto repetido se confirma antes y no descuenta stock dos veces', () => {
+  const h = env();
+  const created = h.plain(h.coach('products.save', { nombre: 'Barra', precio: 12, stock: 5 }));
+  const id = created.producto.productoId;
+  const first = h.plain(h.coach('sales.register', { productoId: id, cantidad: 1 }));
+  assert.equal(first.ok, true);
+  const again = h.plain(h.coach('sales.register', { productoId: id, cantidad: 1 }));
+  assert.equal(again.ok, false);
+  assert.equal(again.duplicate, true);
+  assert.equal(h.plain(h.coach('products.list')).items.find(p => p.productoId === id).stock, 4, 'el stock baja una sola vez');
+  assert.equal(h.plain(h.coach('sales.register', { productoId: id, cantidad: 2 })).ok, true, 'otra cantidad es otra venta');
+  const forced = h.plain(h.coach('sales.register', { productoId: id, cantidad: 1, force: true }));
+  assert.equal(forced.ok, true, 'confirmada, se registra otra igual');
+  assert.equal(forced.producto.stock, 1);
+  assert.equal(h.plain(h.admin('sales.register', { productoId: id, cantidad: 1 })).ok, true, 'otra persona registrando es otra venta');
+
+  const g = { concepto: 'Pacas de agua', categoria: 'Productos', monto: 20 };
+  assert.equal(h.plain(h.coach('expenses.register', g)).ok, true);
+  const dup = h.plain(h.coach('expenses.register', { ...g, concepto: 'pacas de agua' }));
+  assert.equal(dup.duplicate, true);
+  assert.equal(h.plain(h.coach('expenses.register', { ...g, monto: 25 })).ok, true);
+  assert.equal(h.plain(h.coach('expenses.register', { ...g, force: true })).ok, true);
+  assert.equal(h.plain(h.coach('finances.overview', { periodo: 'mes' })).gastos.monto, 65);
+});
+
+test('doble clic: el panel pregunta antes de registrar otra venta o gasto igual', () => {
+  const html = readFileSync(new URL('../../code/ConfigPanel/TabFinanzas/TabFinanzas.html', import.meta.url), 'utf8');
+  assert.equal((html.match(/r\.duplicate/g) || []).length, 3);
+  assert.match(html, /gbQuickSell_\(productoId, qty, true\)/);
 });

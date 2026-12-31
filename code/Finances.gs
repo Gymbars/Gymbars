@@ -218,6 +218,9 @@ function gbProductDelete_(productoId) {
 // ============================================================
 
 /** Registra una venta de producto, aplica la promoción si corresponde y descuenta stock si se controla. */
+/** Una venta igual dentro de este tiempo se toma como doble clic y se confirma antes. */
+var GB_SALE_REPEAT_MS_ = 60 * 1000;
+
 function gbSaleRegister_(input) {
   input = input || {};
   return gbWithLock_(function () {
@@ -253,6 +256,22 @@ function gbSaleRegister_(input) {
 
     if (Object.keys(errors).length) {
       return { ok: false, errors: errors, message: errors.cantidad || 'Revisa los campos marcados.' };
+    }
+
+    // Protección contra doble clic: la misma venta (producto, cantidad y total)
+    // registrada por la misma persona en el último minuto se confirma antes.
+    if (!input.force) {
+      var by = gbCtx_().email;
+      var since = Date.now() - GB_SALE_REPEAT_MS_;
+      var repeated = gbList_('sales', function (s) {
+        var at = s.FechaHora instanceof Date ? s.FechaHora.getTime() : new Date(s.FechaHora).getTime();
+        return s.ProductoID === product.ProductoID && Number(s.Cantidad) === qty && Number(s.Total) === total &&
+          String(s.RegistradoPor || '') === String(by || '') && at >= since;
+      })[0];
+      if (repeated) {
+        return { ok: false, duplicate: true, venta: gbSaleView_(repeated),
+                 message: 'Hace un momento se registró la misma venta (' + String(product.Nombre) + (qty > 1 ? ' × ' + qty : '') + ').' };
+      }
     }
 
     if (gbHasStock_(product)) {
@@ -319,6 +338,19 @@ function gbExpenseRegister_(input) {
     return { ok: false, errors: errors, message: 'Revisa los campos marcados.' };
   }
 
+  return gbWithLock_(function () {
+  // Protección contra doble clic: mismo concepto, categoría, monto y fecha.
+  var amount = gbRoundMoney_(monto);
+  var dateText = gbFmtDate_(date);
+  var repeated = input.force ? null : gbList_('expenses', function (g) {
+    return gbFmtDate_(g.Fecha) === dateText && Number(g.Monto) === amount &&
+      String(g.Concepto).toLowerCase() === concepto.toLowerCase() && String(g.Categoria) === categoria;
+  })[0];
+  if (repeated) {
+    return { ok: false, duplicate: true, gasto: gbExpenseView_(repeated),
+             message: 'Ya hay un gasto de Q' + amount + ' por «' + concepto + '» registrado ese día.' };
+  }
+
   var saved = gbAppend_('expenses', {
     Fecha: date,
     Concepto: concepto,
@@ -329,6 +361,7 @@ function gbExpenseRegister_(input) {
   });
   log_('gastos', 'OK', { gasto: saved.GastoID, monto: saved.Monto, por: gbCtx_().email });
   return { ok: true, gasto: gbExpenseView_(saved) };
+  });
 }
 
 function gbExpenseRemove_(gastoId) {
