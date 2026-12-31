@@ -218,7 +218,10 @@ function gbDeviceRevoke_(deviceId) {
 
 /** Canjea un código de emparejamiento por el token del dispositivo (se muestra una sola vez). */
 function gbPairDevice_(p) {
-  if (gbCounterPeek_('GB_PAIRFAIL') >= 10) {
+  // 8 caracteres de 31 posibles (~850 mil millones de códigos, válidos 15 min):
+  // adivinar no es viable; este freno solo evita que alguien llene la bitácora
+  // y, con un tope alto, no bloquea emparejar un tablet de verdad.
+  if (gbCounterPeek_('GB_PAIRFAIL') >= 200) {
     return { ok: false, status: 'limite', error: 'Demasiados intentos. Espera unos minutos.' };
   }
   var code = String(p.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -277,11 +280,13 @@ function gbScanApi_(p) {
 }
 
 function gbScan_(p) {
-  if (gbCounterPeek_('GB_BADDEVICE') >= 30) {
-    return { ok: false, status: 'limite', error: 'Demasiados intentos. Espera unos minutos.' };
-  }
+  // Un tablet registrado nunca queda bloqueado por intentos ajenos: el freno
+  // global solo aplica a quien llega sin un token válido.
   var device = gbAuthDevice_(p.device);
   if (!device) {
+    if (gbCounterPeek_('GB_BADDEVICE') >= 30) {
+      return { ok: false, status: 'limite', error: 'Demasiados intentos. Espera unos minutos.' };
+    }
     gbCounter_('GB_BADDEVICE', 600);
     return { ok: false, status: 'no_autorizado', error: 'Dispositivo no autorizado.' };
   }

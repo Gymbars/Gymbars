@@ -405,10 +405,14 @@
 
   // ---------- Venta rápida y venta con cantidad personalizada ----------
 
-  function gbQuickSell_(productoId, qty) {
+  function gbQuickSell_(productoId, qty, force) {
     var p = gbProductById_(productoId);
     if (!p) return;
-    gbFinancesExec_('sales.register', [{ productoId: productoId, cantidad: Number(qty) || 1 }], function (r) {
+    gbFinancesExec_('sales.register', [{ productoId: productoId, cantidad: Number(qty) || 1, force: !!force }], function (r) {
+      if (r.duplicate) {
+        gbConfirm(r.message + ' ¿Registrar otra igual?', { title: 'Venta repetida', okLabel: 'Registrar otra' }, function () { gbQuickSell_(productoId, qty, true); });
+        return;
+      }
       if (!r.ok) { cpToast(r.message || 'No se pudo registrar la venta.', 'warn'); return; }
       cpToast('Venta registrada: ' + r.venta.producto + (r.venta.cantidad > 1 ? ' × ' + r.venta.cantidad : '') + ' (' + gbMoney(r.venta.total) + ').', 'ok');
     });
@@ -432,11 +436,19 @@
         { label: 'Registrar venta', kind: 'primary', onClick: function (h) {
           var data = gbFormData(h.body);
           data.productoId = p.productoId;
+          var send = function (force) {
+          data.force = !!force;
           gbFinancesExec_('sales.register', [data], function (r) {
+            if (r.duplicate) {
+              gbConfirm(r.message + ' ¿Registrar otra igual?', { title: 'Venta repetida', okLabel: 'Registrar otra' }, function () { send(true); });
+              return;
+            }
             if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
             h.close();
             cpToast('Venta registrada: ' + gbMoney(r.venta.total) + '.', 'ok');
           });
+          };
+          send(false);
         } }
       ]
     });
@@ -512,11 +524,19 @@
         { label: 'Cancelar', onClick: function (h) { h.close(); } },
         { label: 'Guardar gasto', kind: 'primary', onClick: function (h) {
           var data = gbFormData(h.body);
-          gbFinancesExec_('expenses.register', [data], function (r) {
-            if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
-            h.close();
-            cpToast('Gasto registrado (' + gbMoney(r.gasto.monto) + ').', 'ok');
-          });
+          var send = function (force) {
+            data.force = !!force;
+            gbFinancesExec_('expenses.register', [data], function (r) {
+              if (r.duplicate) {
+                gbConfirm(r.message + ' ¿Registrar otro igual?', { title: 'Gasto repetido', okLabel: 'Registrar otro' }, function () { send(true); });
+                return;
+              }
+              if (!r.ok) { gbSetErrors(h.body, r.errors || {}); cpToast(r.message, 'warn'); return; }
+              h.close();
+              cpToast('Gasto registrado (' + gbMoney(r.gasto.monto) + ').', 'ok');
+            });
+          };
+          send(false);
         } }
       ]
     });
