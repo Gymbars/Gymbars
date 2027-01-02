@@ -252,7 +252,7 @@
                 '<td>' + cpEsc(s.nota) + '</td><td class="num"><button type="button" class="cp-btn cp-btn--ghost cp-btn--small" data-rt-act="rm-score" data-id="' + cpEsc(s.puntajeId) + '">Quitar</button></td></tr>';
             }).join('') + '</table>' : '<p class="cp-hint">Todavía no hay puntajes.</p>') +
         '</div>';
-      gbTableTools(open.modal.body.querySelector('table.cp-gb-table'), 'puntajes-' + open.retoId, { search: 'Buscar puntaje', filters: [1] });
+      gbTableTools(open.modal.body.querySelector('table.cp-gb-table'), 'puntajes-' + open.retoId, { search: 'Buscar puntaje', filters: [1], colsId: 'puntajes' });
     }, { fail: function (msg) { cpToast(msg, 'error'); open.modal.close(); } });
   }
 

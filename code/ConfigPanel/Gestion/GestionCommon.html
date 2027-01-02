@@ -25,7 +25,7 @@
     'settings.overview': 1,
     'templates.list': 1, 'evaluations.catalog': 1, 'measurements.prefill': 1, 'wallet.carnet': 1,
     'rankings.attendance': 1, 'challenges.list': 1, 'challenges.get': 1, 'dropins.people': 1,
-    'finances.overview': 1, 'products.list': 1, 'team.get': 1
+    'finances.overview': 1, 'products.list': 1, 'team.get': 1, 'columns.get': 1
   };
 
   /**
@@ -542,7 +542,101 @@
     apply();
   }
 
-  /** Lo mismo para una <table>: lee encabezados y celdas. filters = columnas que se pueden filtrar. */
+  /**
+   * Columnas visibles de las tablas. Quien administra el equipo (permiso «team») las elige con el botón «Columnas»
+   * y la elección vale para todo el equipo. La primera columna con nombre siempre se ve y queda fija al desplazar de lado.
+   * saved: { tabla: { hide: [columnas], show: [columnas] } }, cargado una vez del servidor.
+   */
+  var GB_COLS = { saved: null, loading: false, tables: [] };
+  function gbColsVisible_(id, col) {
+    if (col.lock) return true;
+    var o = (GB_COLS.saved || {})[id] || {};
+    if ((o.show || []).indexOf(col.key) >= 0) return true;
+    if ((o.hide || []).indexOf(col.key) >= 0) return false;
+    return !col.hide;
+  }
+  function gbColsLoad_() {
+    if (GB_COLS.saved || GB_COLS.loading) return;
+    GB_COLS.loading = true;
+    cpRun('columns.get', [], {
+      busy: false,
+      ok: function (r) { GB_COLS.loading = false; GB_COLS.saved = (r && r.columns) || {}; gbColsRefresh_(); },
+      fail: function () { GB_COLS.loading = false; GB_COLS.saved = {}; }
+    });
+  }
+  function gbColsRefresh_() {
+    GB_COLS.tables = GB_COLS.tables.filter(function (t) { return t.table.isConnected; });
+    GB_COLS.tables.forEach(function (t) { t.apply(); });
+  }
+  /** Botón «Columnas» y columna fija para una tabla. colsId: la misma en todas las fichas (p. ej. «pagos»). */
+  function gbTableColumns_(table, colsId, before) {
+    var firstRow = table.querySelector('tr');
+    if (!firstRow) return;
+    var cols = Array.prototype.map.call(firstRow.children, function (th) {
+      var label = i18nSource(th).trim();
+      return { key: label, label: label, lock: !label };
+    });
+    var pin = cols.findIndex(function (c) { return c.label; });
+    if (pin < 0) return;
+    cols[pin].lock = true;
+    table.setAttribute('data-gbcols', colsId);
+    var style = document.createElement('style');
+    var wrap = document.createElement('div');
+    wrap.className = 'cp-gb-cols';
+    wrap.hidden = true;
+    wrap.innerHTML = '<button type="button" class="cp-btn cp-btn--ghost cp-btn--small" aria-expanded="false">Columnas</button>' +
+      '<div class="cp-gb-cols-menu" role="group" aria-label="Columnas visibles" hidden><p class="cp-hint">Lo que elijas aquí lo ve todo el equipo.</p>' +
+      cols.map(function (c, i) {
+        if (!c.label) return '';
+        return '<label' + (c.lock ? ' class="is-locked"' : '') + '><input type="checkbox" data-no-dirty data-col="' + i + '"' + (c.lock ? ' checked disabled' : '') + '>' +
+          '<span>' + cpEsc(c.label) + (c.lock ? ' <small>(siempre)</small>' : '') + '</span></label>';
+      }).join('') + '</div>';
+    var anchor = before || table;
+    anchor.parentNode.insertBefore(wrap, anchor);
+    anchor.parentNode.insertBefore(style, anchor);
+    var button = wrap.querySelector('button'), menu = wrap.querySelector('.cp-gb-cols-menu'), timer = 0;
+    function open(on) { menu.hidden = !on; button.setAttribute('aria-expanded', String(on)); }
+    button.addEventListener('click', function () { open(menu.hidden); });
+    document.addEventListener('click', function (e) { if (!menu.hidden && !wrap.contains(e.target)) open(false); });
+    wrap.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); button.focus(); } });
+    menu.addEventListener('change', function (e) {
+      var c = cols[Number(e.target.getAttribute('data-col'))];
+      if (!c || c.lock) return;
+      GB_COLS.saved = GB_COLS.saved || {};
+      var o = GB_COLS.saved[colsId] = GB_COLS.saved[colsId] || { hide: [], show: [] };
+      o.hide = (o.hide || []).filter(function (k) { return k !== c.key; });
+      o.show = (o.show || []).filter(function (k) { return k !== c.key; });
+      if (e.target.checked && c.hide) o.show.push(c.key);
+      if (!e.target.checked && !c.hide) o.hide.push(c.key);
+      gbColsRefresh_();
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        cpRun('columns.save', [colsId, GB_COLS.saved[colsId]], {
+          busy: false,
+          ok: function (r) { if (r && r.columns) GB_COLS.saved = r.columns; },
+          fail: function (m) { cpToast(m || 'No se pudieron guardar las columnas.', 'error'); }
+        });
+      }, 600);
+    });
+    function apply() {
+      var sel = 'table[data-gbcols="' + colsId + '"] tr > ';
+      var rules = cols.map(function (c, i) { return gbColsVisible_(colsId, c) ? '' : sel + ':nth-child(' + (i + 1) + '):not([colspan])'; }).filter(Boolean);
+      style.textContent = rules.length ? rules.join(',\n') + ' { display: none !important; }' : '';
+      Array.prototype.forEach.call(table.querySelectorAll('tr'), function (tr) {
+        var cell = tr.children[pin];
+        if (cell && !cell.hasAttribute('colspan')) cell.classList.add('cp-gb-pin');
+      });
+      Array.prototype.forEach.call(menu.querySelectorAll('[data-col]'), function (b) { b.checked = gbColsVisible_(colsId, cols[Number(b.getAttribute('data-col'))]); });
+      wrap.hidden = !cpCan('team') || cols.filter(function (c) { return !c.lock; }).length === 0;
+      if (wrap.hidden) open(false);
+    }
+    GB_COLS.tables.push({ table: table, apply: apply });
+    apply();
+    gbColsLoad_();
+  }
+
+  /** Lo mismo para una <table>: lee encabezados y celdas. filters = columnas que se pueden filtrar.
+   *  opts.colsId: nombre de la tabla para sus columnas visibles (el mismo en todas las fichas); por omisión, id. */
   function gbTableTools(table, id, opts) {
     if (!table) return;
     opts = opts || {};
@@ -560,6 +654,7 @@
         };
       })
     });
+    gbTableColumns_(table, opts.colsId || id, opts.before || table);
   }
 
   GB.picks = {};      // lo seleccionado en cada lista, por id

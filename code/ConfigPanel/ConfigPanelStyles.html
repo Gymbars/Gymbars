@@ -2446,6 +2446,20 @@
   }
   .cp-gb-table td { padding: 8px; border-top: 1px solid var(--cp-line); vertical-align: middle; }
   .cp-gb-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  /* Columnas visibles (botón solo para quien administra el equipo) y primera columna fija al desplazar de lado. */
+  .cp-gb-cols { display: flex; justify-content: flex-end; position: relative; margin: 0 0 8px; }
+  .cp-gb-cols[hidden] { display: none; }
+  .cp-gb-cols-menu {
+    position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; width: 250px; max-width: calc(100vw - 32px); max-height: 340px; overflow: auto;
+    padding: 12px; background: #fff; border: 1px solid var(--cp-line); border-radius: 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.14);
+  }
+  .cp-gb-cols-menu[hidden] { display: none; }
+  .cp-gb-cols-menu .cp-hint { margin: 0 0 8px; }
+  .cp-gb-cols-menu label { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 13px; cursor: pointer; }
+  .cp-gb-cols-menu label.is-locked { color: var(--cp-muted, #6b7280); cursor: default; }
+  .cp-gb-cols-menu input { width: 18px; height: 18px; margin: 0; }
+  .cp-gb-table .cp-gb-pin { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: inset -1px 0 0 var(--cp-line); }
+  .cp-gb-table th.cp-gb-pin { z-index: 2; }
 
   /* Ordenar y filtrar */
   .cp-gb-tools { margin-bottom: 10px; }

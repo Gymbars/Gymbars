@@ -311,7 +311,7 @@
       gbFichaRetos(d.ranking) + paymentsHtml + measureHtml + evalHtml + footer;
     ['pagos', 'medidas'].forEach(function (name) {
       var table = open.modal.body.querySelector('[data-tools="' + name + '"]');
-      if (table) gbTableTools(table, name + '-' + open.memberId, { search: 'Buscar en ' + name, before: table.parentNode });
+      if (table) gbTableTools(table, name + '-' + open.memberId, { search: 'Buscar en ' + name, before: table.parentNode, colsId: name });
     });
   }
 

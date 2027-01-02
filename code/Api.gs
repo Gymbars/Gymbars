@@ -40,7 +40,11 @@ function gbActions_() {
 
     // --- Equipo y permisos (Auth.gs) ---
     'team.get':      { roles: ADMIN, fn: gbTeamGet_ },
-    'team.save':     { roles: ADMIN, fn: gbTeamSave_ }
+    'team.save':     { roles: ADMIN, fn: gbTeamSave_ },
+
+    // --- Columnas visibles de las tablas (las elige quien administra el equipo, para todos) ---
+    'columns.get':   { roles: ANY,   fn: gbColumnsGet_ },
+    'columns.save':  { roles: ADMIN, fn: gbColumnsSave_ }
   };
 
   // Los módulos nuevos (miembros, pagos, asistencia, mensajes…) agregan aquí
@@ -71,6 +75,7 @@ function gbActionPerms_() {
     cpRefreshCache: 'sistema:edit', cpBackup: 'sistema:edit', cpSetupSheets: 'sistema:full',
     'panel.exec': 'any',
     'team.get': 'team', 'team.save': 'team',
+    'columns.get': 'any', 'columns.save': 'team',
 
     // Idiomas
     adminI18nGet: 'idiomas:view', adminI18nSaveLanguage: 'idiomas:edit', adminI18nSaveText: 'idiomas:edit',
@@ -192,4 +197,53 @@ function gbPanelExec_(action, args, refreshAction, refreshArgs) {
     refreshed = runOne(refreshAction, refreshArgs);
   }
   return { result: result, refreshed: refreshed };
+}
+
+/**
+ * Columnas visibles de las tablas del panel. Propiedad GB_TABLE_COLUMNS:
+ * { tabla: { hide: [columnas], show: [columnas] } }. Leerlas: cualquiera del panel; cambiarlas: permiso «team».
+ */
+var GB_TABLE_COLUMNS_PROP_ = 'GB_TABLE_COLUMNS';
+
+function gbColumnsAll_() {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty(GB_TABLE_COLUMNS_PROP_);
+    var value = raw ? JSON.parse(raw) : {};
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function gbColumnsGet_() {
+  return { ok: true, columns: gbColumnsAll_() };
+}
+
+function gbColumnKeys_(list) {
+  var out = [];
+  (Array.isArray(list) ? list : []).forEach(function (k) {
+    var key = String(k == null ? '' : k).trim().substring(0, 60);
+    if (key && out.indexOf(key) === -1 && out.length < 40) out.push(key);
+  });
+  return out;
+}
+
+function gbColumnsSave_(table, choice) {
+  table = String(table == null ? '' : table).trim();
+  if (!/^[A-Za-z0-9_-]{1,60}$/.test(table)) throw new Error('Tabla no válida.');
+  choice = choice && typeof choice === 'object' ? choice : {};
+  var hide = gbColumnKeys_(choice.hide);
+  var show = gbColumnKeys_(choice.show).filter(function (k) { return hide.indexOf(k) === -1; });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var all = gbColumnsAll_();
+    if (!hide.length && !show.length) delete all[table];
+    else all[table] = { hide: hide, show: show };
+    if (Object.keys(all).length > 60) throw new Error('Demasiadas tablas guardadas.');
+    PropertiesService.getScriptProperties().setProperty(GB_TABLE_COLUMNS_PROP_, JSON.stringify(all));
+    return { ok: true, columns: all };
+  } finally {
+    lock.releaseLock();
+  }
 }
