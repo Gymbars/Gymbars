@@ -74,6 +74,8 @@ function gbAttendanceRanking_(attendance, names, offset) {
   var days = {};
   (attendance || gbListTail_('attendance', 6000)).forEach(function (a) {
     var d = gbParseDate_(a.Fecha);
+    // Por día de calendario (a mediodía, como period): una visita del día 1 antes de las 12 o leída de la hoja a medianoche también cuenta.
+    if (d) d = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12);
     if (!d || d < period.desde || d >= period.hasta || !names[a.MemberID]) return;
     var id = String(a.MemberID);
     (days[id] = days[id] || {})[gbFmtDate_(d)] = true;
